@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>ExileKit</AssemblyName>
+    <RootNamespace>RedBeastTool.Wpf</RootNamespace>
+    <!-- Windows 通知(Toast)顶部的应用来源名取默认 AppUserModelID（= exe 文件名），
+         而不是版本资源的 FileDescription。故 exe 必须叫 ExileKit.exe。
+         RootNamespace 保持 RedBeastTool.Wpf，源码命名空间与 XAML x:Class 无需改动。 -->
+    <AssemblyTitle>ExileKit</AssemblyTitle>
+    <Product>ExileKit</Product>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <OutputPath>dist\</OutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="icon.ico" />
+  </ItemGroup>
+
+  <!-- 解析核心（纯 C#，无 UI 依赖，位于 Core/ 由 SDK 自动编译） -->
+
+  <!-- 共享数据与配置 -->
+  <ItemGroup>
+    <Content Include="Assets\beasts.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\schema.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 随程序发布的 Oodle 解压库（取自国服客户端 ___VisualGGPK3），发布后位于 exe 同级目录 -->
+    <Content Include="Assets\oo2core.dll" TargetPath="oo2core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 托盘/Toast 用的自定义警示徽章，NotificationOverlay 用 LoadImage 从 exe 同目录读取 -->
+    <Content Include="Assets\notify.ico" TargetPath="notify.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 占位默认配置：全量重建会重新复制并覆盖 dist 里的用户配置，
+         因此 build.bat 会在编译前后备份/恢复 dist\config.ini。 -->
+    <None Include="config.ini" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

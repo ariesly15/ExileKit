@@ -1,0 +1,15 @@
+<Application x:Class="RedBeastTool.Wpf.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <!-- 全局组件库：按钮 / 开关 / 复选框 / 输入框 / 页签等样式。
+             独立窗口（如顶层提示卡片）也能直接引用，无需依赖 MainWindow。
+             换项目只需把 Styles\UiKit.xaml 拷过去，在这里合并一行即可。 -->
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Styles/UiKit.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

@@ -1,0 +1,26 @@
+# Build outputs and intermediate files
+obj/
+bin/
+dist/
+
+# Bundled .NET SDK / toolchain (large, restore separately)
+.tools/
+
+# IDE and editor files
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userprefs
+
+# Windows shell artifacts
+Thumbs.db
+desktop.ini
+
+# WorkBuddy temporary / backup artifacts (memory notes are kept)
+.workbuddy/build.log
+.workbuddy/config.ini.bak
+.workbuddy/cleanup_backup_*.zip
+.workbuddy/tmp/
+.workbuddy/desktop_shortcut_backup_*/

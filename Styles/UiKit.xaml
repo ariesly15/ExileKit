@@ -1,0 +1,748 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ====================================================================
+         UiKit.xaml  通用控件样式库（无 code-behind、无项目内类型依赖）
+
+         本项目：已在 App.xaml 通过 MergedDictionaries 全局引入，任何窗口直接写：
+             Button     Style 用 AppBlueSolidButton / AppPrimaryButton / AppWhiteButton / TextButton
+             CheckBox   Style 用 ToggleSwitch（开关）或 CellTriCheck / LabeledTriCheck（勾选框）
+             RadioButton Style 用 SegTab（分段页签）或 ChipRadio（选项芯片）
+             ToggleButton Style 用 DiffToggle
+
+         其它 WPF 项目复用：只拷贝本文件，在 App.xaml 的 Application.Resources 里合并：
+             ResourceDictionary.MergedDictionaries 里加一行
+             ResourceDictionary Source="Styles/UiKit.xaml"
+             （SDK 风格项目会自动把 **/*.xaml 当 Page 编译，无需改 csproj）
+         若打包成独立类库，Source 改为：
+             pack://application:,,,/程序集名;component/Styles/UiKit.xaml
+
+         包含隐式样式：TextBox / PasswordBox / ComboBox / ComboBoxItem / MenuItem，
+         引入后会对整个应用生效；不想全局生效就把这几个 Style 加 x:Key 并显式引用。
+
+         注意：字典内的 StaticResource 按顺序解析，被引用的画刷和模板必须写在
+         引用者之前（例如 NoBarScrollViewerTemplate 必须早于 DataGridOverlayTemplate）。
+         改动配色只改最上面的 SolidColorBrush 即可，组件会自动跟随。
+
+         组件清单
+           配色   AccentBrush / AccentHover / AccentPressed / TextMain /
+                  SecondaryText / CardStroke / CtrlStroke / CtrlStrokeHover
+           按钮   AppButton（基底白） / AppPrimaryButton（红） /
+                  AppBlueButton（浅蓝） / AppBlueSolidButton（蓝实心） /
+                  AppWhiteButton（白） / AppSplitLeftButton + AppSplitRightButton（成对） /
+                  TextButton（纯文字）
+           开关   ToggleSwitch（40x22 滑动开关，基于 CheckBox）
+           勾选   CellTriCheck（16x16 三态方框） / LabeledTriCheck（同款方框带文字）
+           导航   SegTab / ChipRadio / TopMenuItem / DiffToggle
+           输入   TextBox / PasswordBox / ComboBox / ComboBoxItem / MenuItem 隐式样式
+           容器   NoBarScrollViewerTemplate / DataGridOverlayTemplate / PopShadow
+         ==================================================================== -->
+
+        <!-- ============ 全局配色 ============ -->
+        <SolidColorBrush x:Key="AccentBrush" Color="#C62828" />
+        <SolidColorBrush x:Key="AccentHover" Color="#D32F2F" />
+        <SolidColorBrush x:Key="AccentPressed" Color="#A91F1F" />
+        <SolidColorBrush x:Key="TextMain" Color="#1F2937" />
+        <SolidColorBrush x:Key="SecondaryText" Color="#6B7280" />
+        <SolidColorBrush x:Key="CardStroke" Color="#E4E6EA" />
+        <SolidColorBrush x:Key="CtrlStroke" Color="#D4D7DC" />
+        <SolidColorBrush x:Key="CtrlStrokeHover" Color="#B9BEC6" />
+
+        <!-- ============ 统一按钮：红/白共用同一模板，几何完全一致 ============ -->
+        <ControlTemplate x:Key="AppButtonTemplate" TargetType="Button">
+            <!-- Padding 放在 ContentPresenter 上而非外层 Border，
+                 保证悬停叠加层 ov 铺满整个按钮（否则只盖住文字区域） -->
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7"
+                    Height="{TemplateBinding Height}">
+                <Grid>
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Margin="{TemplateBinding Padding}" />
+                    <Border x:Name="ov" Background="#000000" CornerRadius="7" Opacity="0" IsHitTestVisible="False" />
+                </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="ov" Property="Opacity" Value="0.07" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="ov" Property="Opacity" Value="0.16" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <Style x:Key="AppButton" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="{StaticResource CtrlStroke}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template" Value="{StaticResource AppButtonTemplate}" />
+        </Style>
+
+        <Style x:Key="AppPrimaryButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+        </Style>
+
+        <!-- 浅蓝按钮：hover/按下直接换背景色，不用黑色叠加（红底上叠加几乎看不见） -->
+        <ControlTemplate x:Key="AppBlueButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#D3E7FA" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#A8CBEE" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#C2DCF7" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="AppBlueButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+            <Setter Property="Template" Value="{StaticResource AppBlueButtonTemplate}" />
+            <Setter Property="Foreground" Value="#1E63B8" />
+            <Setter Property="Background" Value="#E5F0FB" />
+            <Setter Property="BorderBrush" Value="#BFD8F3" />
+        </Style>
+
+        <!-- 实心按钮模板：悬停/按下直接替换整块背景（背景铺满整个按钮，不做叠加层） -->
+        <ControlTemplate x:Key="AppSolidButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#3480E3" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#3480E3" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#1D5FB0" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#1D5FB0" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <!-- 蓝色实心主按钮：加载游戏目录 -->
+        <Style x:Key="AppBlueSolidButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+            <Setter Property="Template" Value="{StaticResource AppSolidButtonTemplate}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="#2C6FCC" />
+            <Setter Property="BorderBrush" Value="#2C6FCC" />
+        </Style>
+
+        <!-- 白色次按钮模板：整块背景换色（同上，铺满按钮） -->
+        <ControlTemplate x:Key="AppWhiteButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#F1F3F6" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#B9BEC6" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#E6E9EE" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#A8AEB8" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="AppWhiteButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+            <Setter Property="Template" Value="{StaticResource AppWhiteButtonTemplate}" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="{StaticResource CtrlStroke}" />
+        </Style>
+
+        <!-- 拆分按钮的左半（齿轮）：悬停底色右上/右下直角，才能与右半拼成一整块 -->
+        <ControlTemplate x:Key="AppSplitLeftButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7,0,0,7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#F1F3F6" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#B9BEC6" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#E6E9EE" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#A8AEB8" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="AppSplitLeftButton" TargetType="Button" BasedOn="{StaticResource AppWhiteButton}">
+            <Setter Property="Template" Value="{StaticResource AppSplitLeftButtonTemplate}" />
+        </Style>
+
+        <!-- 拆分按钮的右半（释放）：悬停底色左上/左下直角 -->
+        <ControlTemplate x:Key="AppSplitRightButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="0,7,7,0">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#F1F3F6" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#B9BEC6" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="#E6E9EE" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="#A8AEB8" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="AppSplitRightButton" TargetType="Button" BasedOn="{StaticResource AppWhiteButton}">
+            <Setter Property="Template" Value="{StaticResource AppSplitRightButtonTemplate}" />
+        </Style>
+
+        <!-- ============ 文字按钮：无边框，悬停浅灰底（筛选栏内的轻量操作） ============ -->
+        <!-- 两行 20 + 间距 2 = 42；筛选卡片上下内边距 6，整体高度仍为 56（与原来一致） -->
+        <Style x:Key="TextButton" TargetType="Button">
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#6B7280" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#F1F3F6" />
+                                <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#E6E9EE" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ TextBox：圆角、悬停/聚焦描边 ============ -->
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="CaretBrush" Value="{StaticResource TextMain}" />
+            <Setter Property="SelectionBrush" Value="#F3C1C1" />
+            <Setter Property="BorderBrush" Value="{StaticResource CtrlStroke}" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="7">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource CtrlStrokeHover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ PasswordBox：与 TextBox 同款外观 ============ -->
+        <Style TargetType="PasswordBox">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="CaretBrush" Value="{StaticResource TextMain}" />
+            <Setter Property="SelectionBrush" Value="#F3C1C1" />
+            <Setter Property="BorderBrush" Value="{StaticResource CtrlStroke}" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="7">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource CtrlStrokeHover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 无滚动条的 ScrollViewer 模板：滚轮/键盘仍可滚动，但绝不显示滚动条
+             （必须定义在第一次 StaticResource 引用之前，前向引用运行时会解析失败） -->
+        <ControlTemplate x:Key="NoBarScrollViewerTemplate" TargetType="ScrollViewer">
+            <ScrollContentPresenter Margin="{TemplateBinding Padding}"
+                                    Content="{TemplateBinding Content}"
+                                    CanContentScroll="{TemplateBinding CanContentScroll}" />
+        </ControlTemplate>
+
+        <!-- ============ ComboBox：圆角、箭头、卡片式下拉 ============ -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5"
+                                Padding="10,7" Margin="0,0,0,1">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#F1F2F4" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FDECEC" />
+                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="34" />
+            <!-- 下拉框选中文字需要离左边框远一点（与右侧箭头 11px 视觉平衡），单独用 10 -->
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="{StaticResource CtrlStroke}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="tgl" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="bd" Background="White" BorderThickness="1" CornerRadius="7"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}">
+                                            <Path Data="M 0 0 L 4 4 L 8 0" Stroke="#6B7280" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource CtrlStrokeHover}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Left" VerticalAlignment="Center"
+                                              IsHitTestVisible="False" />
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False"
+                                   Placement="Bottom" PopupAnimation="Fade"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                        BorderThickness="1" CornerRadius="8" Margin="0,6,12,12" Padding="4"
+                                        MinWidth="{TemplateBinding ActualWidth}">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.14" />
+                                    </Border.Effect>
+                                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Hidden"
+                                                  Template="{DynamicResource NoBarScrollViewerTemplate}">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ MenuItem：浅色主题 ============ -->
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="12,6">
+                            <Grid>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                                <TextBlock Text="{TemplateBinding InputGestureText}" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Margin="36,0,0,0"
+                                           Foreground="#9AA0A6" FontSize="12" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#ECEEF1" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 顶层菜单（含下拉弹层） -->
+        <Style x:Key="TopMenuItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="12,6">
+                            <Grid>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                                <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False"
+                                       Placement="Bottom" PopupAnimation="Fade"
+                                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                            BorderThickness="1" CornerRadius="8" Margin="0,6,12,12" Padding="4"
+                                            MinWidth="220">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.14" />
+                                        </Border.Effect>
+                                        <ItemsPresenter />
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#ECEEF1" />
+                            </Trigger>
+                            <Trigger Property="IsSubmenuOpen" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#E4E6EA" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 浮层卡片效果 ============ -->
+        <DropShadowEffect x:Key="PopShadow" BlurRadius="14" ShadowDepth="2" Opacity="0.16" />
+
+        <!-- ============ DataGrid 模板：列头固定在顶部（不随数据滚动），滚动条彻底隐藏 ============ -->
+        <ControlTemplate x:Key="DataGridOverlayTemplate" TargetType="DataGrid">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- 列头：放在滚动区之外，物理固定 -->
+                    <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter"
+                                                    Grid.Row="0" Panel.ZIndex="10" />
+                    <!-- 数据滚动区：必须透传 HorizontalScrollBarVisibility，Disabled 时视口才约束宽度，
+                         否则内容按无限宽测量，* 列会塌缩成最小宽（名称竖排 bug） -->
+                    <ScrollViewer x:Name="DG_ScrollViewer" Grid.Row="1" Focusable="False"
+                                  Template="{StaticResource NoBarScrollViewerTemplate}"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="0" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                    Grid.Row="0" Grid.ColumnSpan="2"
+                                                    CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+                                <ScrollContentPresenter.Content>
+                                    <Grid>
+                                        <ItemsPresenter />
+                                    </Grid>
+                                </ScrollContentPresenter.Content>
+                            </ScrollContentPresenter>
+                            <!-- 滚动条完全隐藏（含滚动时）：保留命名部件供 DataGrid 接线，但不显示 -->
+                            <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Row="0" Grid.Column="1"
+                                       Orientation="Vertical" HorizontalAlignment="Right"
+                                       Width="0" Visibility="Collapsed" Focusable="False" />
+                            <Grid Grid.Row="1" Grid.ColumnSpan="2">
+                                <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                           Orientation="Horizontal" Visibility="Collapsed" Focusable="False" />
+                            </Grid>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </ControlTemplate>
+        <!-- ============ 分段 Tab（顶部分段切换：魔物显示 / 画面增强） ============ -->
+        <Style x:Key="SegTab" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="6" Margin="2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="0,5" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#F6F7F9" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FDECEC" />
+                                <Setter Property="Foreground" Value="#C62828" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 视距倍数芯片（×2–×5 四选一） ============ -->
+        <Style x:Key="ChipRadio" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#6B7280" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" Background="White" BorderBrush="#D4D7DC" BorderThickness="1"
+                                CornerRadius="6" Padding="0,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#F6F7F9" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#C62828" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#C62828" />
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 开关（小地图全开 / 去雾） ============ -->
+        <Style x:Key="ToggleSwitch" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Width="40" Height="22" Background="Transparent">
+                            <Border x:Name="track" CornerRadius="11" Background="#D4D7DC" />
+                            <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8" Background="White"
+                                    HorizontalAlignment="Left" Margin="3,0,0,0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="track" Property="Background" Value="#C62828" />
+                                <Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="thumb" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 三态勾选图标（全选 / 部分选中 / 全部没选中），表头与行内共用 ============ -->
+        <Style x:Key="CellTriCheck" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Width="16" Height="16" Background="Transparent" SnapsToDevicePixels="True">
+                            <!-- 未选中 = 白底灰框 -->
+                            <Border x:Name="box" CornerRadius="4" Background="White"
+                                    BorderBrush="#BFC5D1" BorderThickness="1.3" />
+                            <!-- 部分选中 = 红框 + 中间红短杠 -->
+                            <Border x:Name="dash" Width="7" Height="2" CornerRadius="1"
+                                    Background="#C62828" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="Collapsed" />
+                            <!-- 选中 = 红底 + 白色对勾 -->
+                            <Path x:Name="tick" Data="M4.3,8.3 L7,11 L11.8,5.5"
+                                  Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="box" Property="BorderBrush" Value="#8C929E" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="box" Property="Background" Value="#C62828" />
+                                <Setter TargetName="box" Property="BorderBrush" Value="#C62828" />
+                                <Setter TargetName="tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="{x:Null}">
+                                <Setter TargetName="box" Property="BorderBrush" Value="#C62828" />
+                                <Setter TargetName="dash" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 带文字的勾选框：方框外观与魔物列表的 CellTriCheck 完全一致，右侧多一个标签 ============ -->
+        <Style x:Key="LabeledTriCheck" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent" SnapsToDevicePixels="True">
+                            <Grid Width="16" Height="16" Background="Transparent" SnapsToDevicePixels="True">
+                                <!-- 未选中 = 白底灰框 -->
+                                <Border x:Name="box" CornerRadius="4" Background="White"
+                                        BorderBrush="#BFC5D1" BorderThickness="1.3" />
+                                <!-- 部分选中 = 红框 + 中间红短杠 -->
+                                <Border x:Name="dash" Width="7" Height="2" CornerRadius="1"
+                                        Background="#C62828" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Visibility="Collapsed" />
+                                <!-- 选中 = 红底 + 白色对勾 -->
+                                <Path x:Name="tick" Data="M4.3,8.3 L7,11 L11.8,5.5"
+                                      Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Visibility="Collapsed" />
+                            </Grid>
+                            <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"
+                                              TextElement.Foreground="{TemplateBinding Foreground}"
+                                              TextElement.FontSize="{TemplateBinding FontSize}" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="box" Property="BorderBrush" Value="#8C929E" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="box" Property="Background" Value="#C62828" />
+                                <Setter TargetName="box" Property="BorderBrush" Value="#C62828" />
+                                <Setter TargetName="tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="{x:Null}">
+                                <Setter TargetName="box" Property="BorderBrush" Value="#C62828" />
+                                <Setter TargetName="dash" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 展开对比的小按钮 -->
+        <Style x:Key="DiffToggle" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#1E63B8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="8,3">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#E8F1FB" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="#14508F" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+</ResourceDictionary>
