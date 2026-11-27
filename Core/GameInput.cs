@@ -83,7 +83,9 @@ namespace RedBeastTool.Core
                 if (pid == 0) return true;
                 try
                 {
-                    var name = Process.GetProcessById((int)pid).ProcessName;
+                    // using 释放 Process 持有的原生句柄：热键轮询会高频调用本方法
+                    using var proc = Process.GetProcessById((int)pid);
+                    var name = proc.ProcessName;
                     if (name.Equals("PathOfExile_x64", StringComparison.OrdinalIgnoreCase) ||
                         name.Equals("PathOfExile", StringComparison.OrdinalIgnoreCase))
                     {

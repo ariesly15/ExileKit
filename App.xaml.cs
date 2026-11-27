@@ -8,9 +8,8 @@ namespace RedBeastTool.Wpf
     {
         protected override void OnStartup(StartupEventArgs e)
         {
-            base.OnStartup(e);
-            Log.Info("========== 应用启动 ==========");
-
+            // 先注册异常处理器再调用 base.OnStartup：后者会创建 MainWindow，
+            // 启动期 XAML/构造异常若晚注册就捕获不到，只剩静默崩溃。
             DispatcherUnhandledException += (s, a) =>
             {
                 var ex = a.Exception;
@@ -42,6 +41,9 @@ namespace RedBeastTool.Wpf
 
             AppDomain.CurrentDomain.UnhandledException += (s, a) =>
                 Log.Error("致命未处理异常", a.ExceptionObject as Exception);
+
+            Log.Info("========== 应用启动 ==========");
+            base.OnStartup(e);   // 放在最后：MainWindow 构造期间的异常也能被上面的处理器捕获
         }
 
         protected override void OnExit(ExitEventArgs e)

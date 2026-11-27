@@ -73,7 +73,12 @@ namespace RedBeastTool.Core
             return outp;
         }
 
-        /// <summary>重新打包：未变化的 chunk 复用旧压缩数据，修改过的重新压缩。布局严格按 Dn()。</summary>
+        /// <summary>重新打包：未变化的 chunk 复用旧压缩数据，修改过的重新压缩。布局严格按 Dn()。
+        /// 注意：oo2core 的压缩流自带 codec 标识，OodleLZ_Decompress 不接收 codec 参数，
+        /// 所以新块统一用 9（Mermaid）压缩、头部保留原 Compressor 字段是安全的（实测客户端
+        /// Compressor=12 仍能正常写回并被游戏读取）。切勿改成用 Compressor 当 codec——12 不在
+        /// 本 dll 的有效 codec 枚举（8/9/13）内，会直接压缩失败。Compressor=0 表示整块裸数据，
+        /// 此时必须原样写入，不能压缩，否则头字段与数据格式不符。</summary>
         public byte[] Save(byte[] uncompressed, Oodle oodle, int codec = 9, int level = 4)
         {
             int chunkSize = ChunkSize > 0 ? ChunkSize : ChunkSizeDefault;
@@ -104,7 +109,9 @@ namespace RedBeastTool.Core
                         }
                     }
                 }
-                blobs[i] = reused ?? oodle.Compress(piece, codec, level);
+                // Compressor=0 的 bundle 是裸数据块（ReadChunk 直接返回 raw），新块也必须裸写；
+                // 其余情况用默认 9 压缩，与复用块混用无碍（每块自带 codec 标识）。
+                blobs[i] = reused ?? (Compressor == 0 ? piece : oodle.Compress(piece, codec, level));
                 sizes[i] = blobs[i].Length;
             }
             int compTotal = 0;

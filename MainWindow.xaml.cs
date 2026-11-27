@@ -164,6 +164,8 @@ namespace RedBeastTool.Wpf
         GameSession _session;
         readonly List<BeastVm> _all = [];
         Dictionary<string, JsonElement> _catalog = [];
+        // 资料库加载只做一次并被所有 LoadAsync 共享，避免启动双管线并发读写 _catalog
+        Task _catalogTask;
         int _priceSort = -1; // 0=无 1=升序 -1=降序（默认降序：高价值在前）
         string _exeDir;
 
@@ -231,6 +233,12 @@ namespace RedBeastTool.Wpf
         bool _releaseRunning;
         IntPtr _releaseHwnd;
         CancellationTokenSource _releaseCts;
+
+        void OnShownChanged()
+        {
+            QueuePendingRefresh();
+            UpdateShowHeader();
+        }
         // 三个标定点（相对游戏客户区的百分比）：① 魔物卡片 ② X 按钮 ③ 弹窗「确定」
         double _cfgReleaseHoverX = 8.9, _cfgReleaseHoverY = 28.5;
         double _cfgReleaseRemoveX = 4.7, _cfgReleaseRemoveY = 22.2;
@@ -292,7 +300,7 @@ namespace RedBeastTool.Wpf
             LoadConfig();
             SaveConfig(); // 默认值落盘（首次启动即生成带默认配置的 config.ini）
             HookOverlayScroll();
-            BeastVm.ShownChanged += () => { QueuePendingRefresh(); UpdateShowHeader(); };
+            BeastVm.ShownChanged += OnShownChanged;
             BeastGrid.ContextMenuOpening += BeastGrid_ContextMenuOpening;
             BtnApplyTop.Content = "应用";
             SetBusy(false); // 初始：未加载 → 价格输入框/按钮全部禁用
@@ -301,17 +309,20 @@ namespace RedBeastTool.Wpf
             Closed += (s, e) =>
             {
                 _releaseRunning = false;
-                _releaseCts?.Cancel();
-                _releaseCts = null;
+                BeastVm.ShownChanged -= OnShownChanged;   // 静态事件不退订会持有窗口实例
+                _popShowTimer?.Stop();
+                _popCloseTimer?.Stop();
+                _releaseCts?.Cancel();   // 由 BtnRelease_Click 的 finally 负责 Dispose
                 _hotkeyPoll?.Stop();
+                CloseNameFilter();
+                UsePopup.IsOpen = false;
                 CloseCoordinatePreview();
                 CloseTopNotice();
                 RemoveTray();
             };
-            _ = LoadCatalogAsync();
-            _ = LoadAsync();
+            _ = LoadAsync();   // 资料库在 LoadAsync 内统一 await，避免双管线竞态
             // 窗口移动时收起下拉（Popup 跟随 PlacementTarget 会漂移）
-            LocationChanged += (s, e) => { NameFilterPopup.IsOpen = false; };
+            LocationChanged += (s, e) => CloseNameFilter();
             _uiReady = true;
             Raise(nameof(DisplayPrefsBadge));
         }
@@ -345,19 +356,19 @@ namespace RedBeastTool.Wpf
                         case "intlleague": _cfgIntlLeague = val; break;
                         case "poesessid": _cfgSessEnc = val; break;
                         case "cnleague" when !string.IsNullOrWhiteSpace(val): _cfgCnLeague = val; break;
-                        case "divinerate" when double.TryParse(val, out var dr) && dr > 0: _cfgDivineRate = dr; break;
+                        case "divinerate" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var dr) && dr > 0: _cfgDivineRate = dr; break;
                         case "minimapcolor" when !string.IsNullOrWhiteSpace(val): _cfgMinimapColor = val; break;
-                        case "releasehoverx" when double.TryParse(val, out var rhx) && rhx >= 0 && rhx <= 100: _cfgReleaseHoverX = rhx; break;
-                        case "releasehovery" when double.TryParse(val, out var rhy) && rhy >= 0 && rhy <= 100: _cfgReleaseHoverY = rhy; break;
-                        case "releaseremovex" when double.TryParse(val, out var rrx) && rrx >= 0 && rrx <= 100: _cfgReleaseRemoveX = rrx; break;
-                        case "releaseremovey" when double.TryParse(val, out var rry) && rry >= 0 && rry <= 100: _cfgReleaseRemoveY = rry; break;
-                        case "releaseokx" when double.TryParse(val, out var rox) && rox >= 0 && rox <= 100: _cfgReleaseOkX = rox; break;
-                        case "releaseoky" when double.TryParse(val, out var roy) && roy >= 0 && roy <= 100: _cfgReleaseOkY = roy; break;
-                        case "releaseinterval" when int.TryParse(val, out var iv) && iv >= 0: _cfgReleaseInterval = iv; break;
-                        case "releasehoverwait" when int.TryParse(val, out var hw) && hw >= 0: _cfgHoverWait = hw; break;
-                        case "releasemovewait" when int.TryParse(val, out var mw) && mw >= 0: _cfgMoveWait = mw; break;
-                        case "releasedialogwait" when int.TryParse(val, out var dw) && dw >= 0: _cfgDialogWait = dw; break;
-                        case "releasecount" when int.TryParse(val, out var rc) && rc >= 0: _cfgReleaseCount = rc; break;
+                        case "releasehoverx" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rhx) && rhx >= 0 && rhx <= 100: _cfgReleaseHoverX = rhx; break;
+                        case "releasehovery" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rhy) && rhy >= 0 && rhy <= 100: _cfgReleaseHoverY = rhy; break;
+                        case "releaseremovex" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rrx) && rrx >= 0 && rrx <= 100: _cfgReleaseRemoveX = rrx; break;
+                        case "releaseremovey" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rry) && rry >= 0 && rry <= 100: _cfgReleaseRemoveY = rry; break;
+                        case "releaseokx" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rox) && rox >= 0 && rox <= 100: _cfgReleaseOkX = rox; break;
+                        case "releaseoky" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var roy) && roy >= 0 && roy <= 100: _cfgReleaseOkY = roy; break;
+                        case "releaseinterval" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv) && iv >= 0: _cfgReleaseInterval = iv; break;
+                        case "releasehoverwait" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hw) && hw >= 0: _cfgHoverWait = hw; break;
+                        case "releasemovewait" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mw) && mw >= 0: _cfgMoveWait = mw; break;
+                        case "releasedialogwait" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var dw) && dw >= 0: _cfgDialogWait = dw; break;
+                        case "releasecount" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rc) && rc >= 0: _cfgReleaseCount = rc; break;
                         case "starthotkey" when !string.IsNullOrWhiteSpace(val): _cfgStartHotkey = val; break;
                         case "stophotkey" when !string.IsNullOrWhiteSpace(val): _cfgStopHotkey = val; break;
                         // 名称列头显示选项（缺键时沿用静态默认值：初子关 / 英文开 / 用途开）
@@ -414,7 +425,8 @@ namespace RedBeastTool.Wpf
             if (_exeDir == null) return; // XAML 初始化触发 SelectionChanged 时 exe 目录尚未赋值
             try
             {
-                File.WriteAllLines(ConfigPath, new[]
+                // 原子写：先写同目录临时文件再 Move 覆盖，避免写盘中断留下截断的 config
+                var lines = new[]
                 {
                     "[General]",
                     "GameDir=" + _cfgGameDir.Replace('\\', '/'),
@@ -441,9 +453,17 @@ namespace RedBeastTool.Wpf
                     "ShowNameEn=" + (BeastVm.ShowNameEn ? "1" : "0"),
                     "ShowUse=" + (BeastVm.ShowUse ? "1" : "0"),
                     "Poesessid=" + _cfgSessEnc,
-                });
+                };
+                string tmp = ConfigPath + ".tmp";
+                File.WriteAllLines(tmp, lines);
+                File.Move(tmp, ConfigPath, overwrite: true);
             }
-            catch (Exception ex) { Log.Warn("配置写入失败: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Log.Warn("配置写入失败: " + ex.Message);
+                // 明确告知用户，避免「已保存」的错觉
+                if (_uiReady) SetStatus("警告：配置保存失败，请检查目录权限（" + ex.Message + "）");
+            }
         }
 
         // ---------- 滚动条彻底隐藏（滚动时也不显示），仅保留滚动时收起用途弹层的钩子 ----------
@@ -466,7 +486,7 @@ namespace RedBeastTool.Wpf
                     _popCell = null;
                     _popShowTimer.Stop();
                     UsePopup.IsOpen = false; // 滚动时收起用途弹层
-                    NameFilterPopup.IsOpen = false; // 滚动时收起显示选项下拉
+                    CloseNameFilter(); // 滚动时收起显示选项下拉
                 };
             };
         }
@@ -500,14 +520,19 @@ namespace RedBeastTool.Wpf
         }
 
         // ---------- 数据 ----------
-        async Task LoadCatalogAsync()
+        /// <summary>加载内置野兽资料库，全局只执行一次；返回共享的 Task 供 LoadAsync await。
+        /// 结果始终在 UI 线程写回 _catalog，后台线程绝不触碰该字段。</summary>
+        Task LoadCatalogAsync() => _catalogTask ??= LoadCatalogCoreAsync();
+
+        async Task LoadCatalogCoreAsync()
         {
             try
             {
                 var p = Path.Combine(_exeDir, "Assets", "beasts.json");
                 if (File.Exists(p))
                 {
-                    _catalog = await Task.Run(() => BeastsCatalog.Load(File.ReadAllText(p)));
+                    var loaded = await Task.Run(() => BeastsCatalog.Load(File.ReadAllText(p)));
+                    _catalog = loaded;
                     Log.Info($"内置野兽数据加载完成（{_catalog.Count} 条）");
                 }
                 else Log.Warn("Assets\\beasts.json 缺失");
@@ -535,17 +560,11 @@ namespace RedBeastTool.Wpf
                 SetBusy(true, "正在加载客户端数据…");
                 Log.Info($"开始解析客户端 · {gameDir}");
                 var sw = Stopwatch.StartNew();
+                // 资料库必须在 Attach 前就绪：共享同一 Task，杜绝后台读半初始化字典
+                await LoadCatalogAsync();
                 var session = await Task.Run(() => new GameSession(gameDir));
-                await Task.Run(() =>
-                {
-                    if (_catalog.Count == 0)
-                    {
-                        var p = Path.Combine(_exeDir, "Assets", "beasts.json");
-                        if (File.Exists(p))
-                            _catalog = BeastsCatalog.Load(File.ReadAllText(p));
-                    }
-                    BeastsCatalog.Attach(session.Rows, _catalog);
-                });
+                var catalog = _catalog;   // UI 线程取值，后台只读局部副本
+                await Task.Run(() => BeastsCatalog.Attach(session.Rows, catalog));
                 _session = session;
                 _priceSort = -1; // 默认按价格降序
                 RebuildVm();
@@ -601,10 +620,14 @@ namespace RedBeastTool.Wpf
                     (x.Source.NameEn?.IndexOf(_nameFilter, StringComparison.OrdinalIgnoreCase) >= 0));
             }
 
+            // 无价行 PriceChaos=NaN，NaN 的比较恒为 false 会导致组内顺序不确定；
+            // 用 0 作排序键（无价行已被前一层分到组 1），保证稳定。
             if (_priceSort == 1)
-                view = view.OrderBy(x => x.Source.HasPrice ? 0 : 1).ThenBy(x => x.Source.PriceChaos);
+                view = view.OrderBy(x => x.Source.HasPrice ? 0 : 1)
+                           .ThenBy(x => x.Source.HasPrice ? x.Source.PriceChaos : 0);
             else if (_priceSort == -1)
-                view = view.OrderBy(x => x.Source.HasPrice ? 0 : 1).ThenByDescending(x => x.Source.PriceChaos);
+                view = view.OrderBy(x => x.Source.HasPrice ? 0 : 1)
+                           .ThenByDescending(x => x.Source.HasPrice ? x.Source.PriceChaos : 0);
 
             var list = view.ToList();
             // 开启初子时置顶：OrderBy 是稳定排序，组内仍保持上面的价格顺序
@@ -897,7 +920,7 @@ namespace RedBeastTool.Wpf
         private void TabBeasts_Checked(object sender, RoutedEventArgs e)
         {
             if (BeastsPage == null || GraphicsPage == null || SettingsPage == null) return;
-            if (NameFilterPopup != null) NameFilterPopup.IsOpen = false;
+            CloseNameFilter();
             BeastsPage.Visibility = Visibility.Visible;
             GraphicsPage.Visibility = Visibility.Collapsed;
             SettingsPage.Visibility = Visibility.Collapsed;
@@ -923,7 +946,7 @@ namespace RedBeastTool.Wpf
         private void TabGraphics_Checked(object sender, RoutedEventArgs e)
         {
             if (BeastsPage == null || GraphicsPage == null || SettingsPage == null) return;
-            if (NameFilterPopup != null) NameFilterPopup.IsOpen = false;
+            CloseNameFilter();
             BeastsPage.Visibility = Visibility.Collapsed;
             GraphicsPage.Visibility = Visibility.Visible;
             SettingsPage.Visibility = Visibility.Collapsed;
@@ -932,7 +955,7 @@ namespace RedBeastTool.Wpf
         private void TabSettings_Checked(object sender, RoutedEventArgs e)
         {
             if (BeastsPage == null || GraphicsPage == null || SettingsPage == null) return;
-            if (NameFilterPopup != null) NameFilterPopup.IsOpen = false;
+            CloseNameFilter();
             BeastsPage.Visibility = Visibility.Collapsed;
             GraphicsPage.Visibility = Visibility.Collapsed;
             SettingsPage.Visibility = Visibility.Visible;
@@ -940,17 +963,33 @@ namespace RedBeastTool.Wpf
         }
 
         // ---------- 名称列头「显示选项」下拉 ----------
+        bool _filterPopupProgrammaticClose;   // 区分程序性关闭与「点外部」关闭，避免误吞下次点击
+
+        /// <summary>统一收起显示选项下拉（切 Tab / 滚动 / 移动窗口 / 按钮再点）。
+        /// 这类关闭不应触发「点外部」的 300ms 点击抑制。</summary>
+        void CloseNameFilter()
+        {
+            if (NameFilterPopup == null || !NameFilterPopup.IsOpen) return;
+            _filterPopupProgrammaticClose = true;
+            NameFilterPopup.IsOpen = false;
+        }
+
         private void BtnNameFilter_Click(object sender, RoutedEventArgs e)
         {
             if (NameFilterPopup == null) return;
-            if (NameFilterPopup.IsOpen) { NameFilterPopup.IsOpen = false; return; }
-            // StaysOpen=False：点列头图标会先自动关闭 Popup，紧随其后的 Click 不要立刻重开
+            if (NameFilterPopup.IsOpen) { CloseNameFilter(); return; }
+            // StaysOpen=False：点列头图标会先自动关闭 Popup，紧随其后的 Click 不要立刻重开。
+            // 只有「点外部」导致的关闭才需要抑制；切 Tab / 滚动 / 移动窗口的程序性关闭不该吞点击。
             if ((DateTime.UtcNow - _filterPopupClosedAt).TotalMilliseconds < 300) return;
             NameFilterPopup.PlacementTarget = sender as FrameworkElement;
             NameFilterPopup.IsOpen = true;
         }
 
-        private void NameFilterPopup_Closed(object sender, EventArgs e) => _filterPopupClosedAt = DateTime.UtcNow;
+        private void NameFilterPopup_Closed(object sender, EventArgs e)
+        {
+            if (_filterPopupProgrammaticClose) { _filterPopupProgrammaticClose = false; return; }
+            _filterPopupClosedAt = DateTime.UtcNow;
+        }
 
         /// <summary>三个显示开关变化：即时刷新列表与用途浮层，并落盘 config.ini。</summary>
         private void DisplayOpt_Changed(object sender, RoutedEventArgs e)
@@ -1019,8 +1058,13 @@ namespace RedBeastTool.Wpf
         async Task InitPatchStateAsync(string gameDir)
         {
             _store = PatchStore.Load();
-            if (!_store.IsForGame(gameDir))
-                _store = new PatchStore { GameDir = gameDir };
+            // 版本基线：目录相同但客户端 index 指纹变了（游戏更新），旧纯净内容必须作废，
+            // 否则关闭补丁时会把上一版客户端的文件写进新版。指纹读取失败时按兼容处理（仅比目录）。
+            string fp = null;
+            try { fp = _session.IndexFingerprint(); }
+            catch (Exception ex) { Log.Warn("读取客户端索引指纹失败：" + ex.Message); }
+            if (!_store.IsForGame(gameDir, fp))
+                _store = new PatchStore { GameDir = gameDir, IndexHash = fp ?? "" };
 
             try
             {
@@ -1219,25 +1263,34 @@ namespace RedBeastTool.Wpf
             _planItems = [];
             if (_session == null) return 0;
 
-            int beastChanged = 0;
+            int beastChanged = 0, hiddenChanged = 0;
+            // 可见集（名称过滤 / 初子开关）与写回集口径不同：隐藏行的勾选仍会持久化到客户端。
+            // 这里统计被隐藏的改动数，在预览里明确告知，避免用户「改完隐藏就以为没生效」。
+            var visibleRows = new HashSet<BeastVm>(FilteredVm());
             foreach (var r in _session.Rows)
-                if (_diskShown.TryGetValue(r.Row, out var d) && d != r.Shown) beastChanged++;
+            {
+                if (!_diskShown.TryGetValue(r.Row, out var d) || d == r.Shown) continue;
+                beastChanged++;
+                if (!visibleRows.Any(vm => vm.Source.Row == r.Row)) hiddenChanged++;
+            }
             if (beastChanged > 0)
             {
                 var map = _session.Rows.Select(r => new KeyValuePair<int, bool>(r.Row, r.Shown));
+                string detail = $"{beastChanged} 个显示位勾选变更"
+                    + (hiddenChanged > 0 ? $"（其中 {hiddenChanged} 项当前被筛选隐藏，仍会写回）" : "");
                 _planWrites.Add(new FileWrite
                 {
                     Path = _session.BestiaryPath,
                     NewBytes = _session.NewBestiaryBytes(map),
                     FeatureName = "魔物显示",
-                    Summary = $"{beastChanged} 个显示位勾选变更",
+                    Summary = detail,
                 });
                 _planItems.Add(new ApplyItemVm
                 {
                     Tag = "魔物显示",
                     TagBrush = TagBlueBrush,
                     File = "data/…/" + System.IO.Path.GetFileName(_session.BestiaryPath),
-                    Summary = $"{beastChanged} 个显示位勾选变更",
+                    Summary = detail,
                 });
             }
 
@@ -1543,12 +1596,16 @@ namespace RedBeastTool.Wpf
                 string bdir = await Task.Run(() => _session.WriteBack2(writes, forceBackup));
 
                 // 纯净存档：首次打补丁时记下原始内容；还原后移除存档
+                _store.SetGame(_session.GameDir);
                 foreach (var w in writes)
                 {
                     if (string.IsNullOrEmpty(w.FeatureId)) continue;
                     if (w.IsRestore) _store.RemovePristine(w.Path);
                     else if (w.OldBytes != null) _store.SetPristineIfAbsent(w.Path, w.OldBytes);
                 }
+                // 记录本次写回后的客户端指纹：下次启动若指纹未变则存档有效，变了说明游戏更新过
+                try { _store.SetIndexHash(_session.IndexFingerprint()); }
+                catch (Exception ex) { Log.Warn("写回后记录索引指纹失败：" + ex.Message); }
                 _store.States[Patches.IdMinimap] = _uiMinimap ? "on" : "off";
                 _store.States[Patches.IdViewDist] = _uiViewOn ? "on" : "off";
                 _store.States[Patches.IdFog] = _uiFog ? "on" : "off";
@@ -1623,6 +1680,9 @@ namespace RedBeastTool.Wpf
 
         private async void BtnPrice_Click(object sender, RoutedEventArgs e) => await RefreshPricesAsync(false);
 
+        // 行情刷新闸门：silent 与手动共用，避免并发请求把旧结果套到新会话上
+        int _priceGeneration;
+
         /// <summary>
         /// 拉取 poe.ninja 国际服行情并套用到行上。
         /// silent=true（启动时）：只静默刷新，不弹窗、不进 loading 遮罩。
@@ -1630,12 +1690,16 @@ namespace RedBeastTool.Wpf
         async Task RefreshPricesAsync(bool silent)
         {
             if (_session == null) return;
+            var session = _session;   // 绑定本次会话，加载新目录后旧请求结果直接丢弃
+            int gen = ++_priceGeneration;
             try
             {
                 if (!silent) { PriceSpinning = true; SetBusy(true, "正在获取最新魔物行情…"); }
                 Log.Info($"开始获取 poe.ninja 行情 · league={(string.IsNullOrWhiteSpace(_cfgIntlLeague) ? "auto" : _cfgIntlLeague)} · force={!silent}");
                 var sw = Stopwatch.StartNew();
                 var res = await NinjaPrices.FetchBeastsAsync(_exeDir, _cfgIntlLeague, force: !silent);
+                // 期间换了目录或有更新的请求：丢弃旧结果，绝不套到新会话
+                if (gen != _priceGeneration || !ReferenceEquals(session, _session)) return;
                 int priced = ApplyNinjaPrices(res);
                 sw.Stop();
                 Log.Info($"poe.ninja 行情完成 · {res.League} · {priced} 只有价 · {(res.FromCache ? "缓存" : "网络")}{(res.NotModified ? "(304)" : "")} · " +
@@ -1882,19 +1946,26 @@ namespace RedBeastTool.Wpf
                      $"次数 {(_cfgReleaseCount == 0 ? "不限" : _cfgReleaseCount.ToString())}");
             // 工具窗口默认居中，可能正好盖住游戏内的点击位置，最小化后再操作
             WindowState = WindowState.Minimized;
-            _releaseCts = new CancellationTokenSource();
+            var cts = new CancellationTokenSource();
+            _releaseCts = cts;
             try
             {
-                await Task.Delay(250, _releaseCts.Token); // 等最小化动画结束，再确保游戏在前台
+                await Task.Delay(250, cts.Token); // 等最小化动画结束，再确保游戏在前台
                 if (!_releaseRunning) return;
                 GameInput.Activate(_releaseHwnd);
-                await RunReleaseLoop(_releaseCts.Token);
+                await RunReleaseLoop(cts.Token);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 Log.Error("释放循环异常", ex);
                 StopRelease("释放出错：" + ex.Message);
+            }
+            finally
+            {
+                // 循环已退出（含被取消），此刻释放 CTS 才安全
+                if (ReferenceEquals(_releaseCts, cts)) _releaseCts = null;
+                cts.Dispose();
             }
         }
 
@@ -2154,7 +2225,12 @@ namespace RedBeastTool.Wpf
         static bool TryPercent(string text, out double value)
         {
             value = 0;
-            if (!double.TryParse(text?.Trim(), out value)) return false;
+            // 用户输入同时接受不变 culture（8.9）与本地 culture（逗号小数区域 8,9），
+            // 与 config 保存用的 InvariantCulture 互不冲突。
+            var s = text?.Trim();
+            bool ok = double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                   || double.TryParse(s, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+            if (!ok) return false;
             return value >= 0 && value <= 100;
         }
 
@@ -2601,10 +2677,17 @@ namespace RedBeastTool.Wpf
                 foreach (var l in list) CboLeague.Items.Add(l);
                 int idx = list.IndexOf(_cfgCnLeague);
                 CboLeague.SelectedIndex = idx >= 0 ? idx : 0;
-                _cfgCnLeague = (string)CboLeague.SelectedItem;
+                string picked = (string)CboLeague.SelectedItem;
+                bool changed = !string.Equals(picked, _cfgCnLeague, StringComparison.Ordinal);
+                _cfgCnLeague = picked;
+                if (changed) SaveConfig();   // 配置联赛被过滤掉时回退到永久，需落盘避免重启回退
                 Log.Info("国服联赛列表 · " + string.Join(" / ", list));
             }
-            catch (Exception ex) { Log.Warn("获取国服联赛列表失败: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Log.Warn("获取国服联赛列表失败: " + ex.Message);
+                SetStatus("国服联赛列表获取失败，沿用本地配置（可点「刷新列表」重试）");
+            }
             finally { _leagueLoading = false; }
         }
 

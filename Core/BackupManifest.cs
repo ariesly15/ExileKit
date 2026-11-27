@@ -14,6 +14,9 @@ namespace RedBeastTool.Core
         public const string FileName = "_backup_manifest.json";
 
         public string Created { get; set; } = "";
+        /// <summary>备份采集时客户端 _.index.bin 的 SHA256，用于识别游戏更新。
+        /// 当前索引指纹不匹配时拒绝还原，避免用旧版原版污染新版客户端。</summary>
+        public string IndexHash { get; set; } = "";
         public List<BackupEntry> Entries { get; set; } = [];
 
         public sealed class BackupEntry

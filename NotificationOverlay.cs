@@ -168,21 +168,23 @@ namespace RedBeastTool.Wpf
         NOTIFYICONDATA _nid;
         HwndSource _traySrc;
         IntPtr _trayIconHandle;
+        bool _ownsTrayIcon;   // LoadImage 加载的自定义图标需要销毁；系统共享 stock 图标不能销毁
 
         /// <summary>
         /// 加载随程序发布的自定义通知图标 notify.ico（圆角三角警示徽章）。
         /// 刻意不使用 exe 内嵌的软件 logo，也不再使用系统的黄色警告三角。
         /// 取 48×48 以同时满足托盘缩放与 NIIF_LARGE_ICON 对大图标的要求。
         /// </summary>
-        static IntPtr LoadNotifyIcon()
+        static IntPtr LoadNotifyIcon(out bool owned)
         {
+            owned = false;
             try
             {
                 string path = Path.Combine(AppContext.BaseDirectory, "notify.ico");
                 if (File.Exists(path))
                 {
                     IntPtr h = LoadImage(IntPtr.Zero, path, IMAGE_ICON, 48, 48, LR_LOADFROMFILE);
-                    if (h != IntPtr.Zero) return h;
+                    if (h != IntPtr.Zero) { owned = true; return h; }
                     Log.Warn($"自定义通知图标加载失败 · {path}");
                 }
                 else Log.Warn($"缺少自定义通知图标 · {path}");
@@ -211,7 +213,9 @@ namespace RedBeastTool.Wpf
             // 不设显式 AppUserModelID：该 API 必须在进程创建任何窗口之前调用才有意义，这里早已晚于主窗口。
             // 通知顶部的应用名由 exe 文件名（默认 AUMID）决定，因此 csproj 的 AssemblyName 已改为 ExileKit。
 
-            _trayIconHandle = LoadNotifyIcon(); // 自定义警示徽章，不用软件 logo，也不用系统黄色三角
+            // 自定义警示徽章，不用软件 logo，也不用系统黄色三角。
+            // owned=true 表示 LoadImage 新建的图标（需销毁）；回退的系统共享图标严禁销毁。
+            _trayIconHandle = LoadNotifyIcon(out _ownsTrayIcon);
 
             _nid = new NOTIFYICONDATA
             {
@@ -253,7 +257,12 @@ namespace RedBeastTool.Wpf
         {
             if (_traySrc == null) return;
             try { Shell_NotifyIcon(NIM_DELETE, ref _nid); } catch { }
-            if (_trayIconHandle != IntPtr.Zero) { try { DestroyIcon(_trayIconHandle); } catch { } _trayIconHandle = IntPtr.Zero; }
+            if (_trayIconHandle != IntPtr.Zero)
+            {
+                if (_ownsTrayIcon) { try { DestroyIcon(_trayIconHandle); } catch { } }
+                _trayIconHandle = IntPtr.Zero;
+                _ownsTrayIcon = false;
+            }
             try { _traySrc.RemoveHook(TrayWndProc); _traySrc.Dispose(); } catch { }
             _traySrc = null;
         }

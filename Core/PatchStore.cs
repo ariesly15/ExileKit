@@ -10,6 +10,9 @@ namespace RedBeastTool.Core
     public sealed class PatchStore
     {
         public string GameDir = "";
+        /// <summary>纯净内容采集时客户端 _.index.bin 的 SHA256。游戏更新后指纹变化，
+        /// 旧纯净内容必须作废，否则「还原」会把上一版客户端的文件写进新版。</summary>
+        public string IndexHash = "";
         public Dictionary<string, string> Files = [];   // 小写路径 -> 纯净内容 base64
         public Dictionary<string, string> States = [];  // featureId -> on/off（最近一次应用后的状态）
 
@@ -36,10 +39,24 @@ namespace RedBeastTool.Core
             catch { /* 存档失败只影响预览与还原，不打断写回 */ }
         }
 
-        public bool IsForGame(string dir) =>
-            string.Equals(GameDir ?? "", dir ?? "", StringComparison.OrdinalIgnoreCase);
+        /// <summary>存档是否适用于当前客户端。目录相同还不够：index 指纹不一致说明游戏已更新，
+        /// 旧纯净内容必须作废（旧存档没有指纹时按兼容处理，仍认目录）。</summary>
+        public bool IsForGame(string dir, string indexHash = null)
+        {
+            if (!string.Equals(GameDir ?? "", dir ?? "", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.IsNullOrEmpty(IndexHash) && !string.IsNullOrEmpty(indexHash))
+                return string.Equals(IndexHash, indexHash, StringComparison.OrdinalIgnoreCase);
+            return true;   // 旧格式存档无指纹：兼容，写回时会补记
+        }
 
         public void SetGame(string dir) => GameDir = dir ?? "";
+
+        /// <summary>记录/更新客户端指纹。写回时若存档无指纹则补记首次写回前的指纹。</summary>
+        public void SetIndexHash(string hash)
+        {
+            if (!string.IsNullOrEmpty(hash)) IndexHash = hash;
+        }
 
         public bool TryGetPristine(string path, out byte[] bytes)
         {

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -366,12 +368,12 @@ namespace RedBeastTool.Core
             catch { return null; }
         }
 
-        /// <summary>强制备份：清掉本工具自建的原版备份目录，让本次写回以「当前客户端」为原版重新备份。
-        /// 场景：游戏更新后旧备份对应的是上一版客户端，必须重建。带路径校验，绝不删游戏目录之外的任何目录。</summary>
-        void ClearBackupForRewrite(string bdir)
+        /// <summary>校验备份目录路径：必须在游戏目录内且目录名恰为 __POE_Tools_Backup。
+        /// 强制备份与整体还原都走这里，绝不操作游戏目录之外的任何目录。</summary>
+        string ValidBackupPath(string bdir)
         {
             if (string.IsNullOrWhiteSpace(GameDir) || !Path.IsPathRooted(GameDir))
-                throw new InvalidOperationException("游戏目录无效，拒绝强制备份清理");
+                throw new InvalidOperationException("游戏目录无效，拒绝备份操作");
 
             string full = Path.GetFullPath(bdir);
             string root = Path.GetFullPath(GameDir).TrimEnd(Path.DirectorySeparatorChar)
@@ -379,37 +381,95 @@ namespace RedBeastTool.Core
             if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar)),
                                "__POE_Tools_Backup", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("备份目录路径异常，拒绝强制清理：" + full);
+                throw new InvalidOperationException("备份目录路径异常，拒绝操作：" + full);
+            return full;
+        }
 
-            if (Directory.Exists(full)) Directory.Delete(full, true);
+        /// <summary>强制备份第一阶段：把旧备份改名为 .old_&lt;时间戳&gt; 保留，而不是直接删除。
+        /// 这样即使后续备份/写回失败，旧还原点仍然在。写回全部成功后才由 DiscardOldBackup 删除。
+        /// 返回旧备份改名后的路径（没有旧备份则为 null）。</summary>
+        string StageOldBackup(string bdir)
+        {
+            string full = ValidBackupPath(bdir);
+            if (!Directory.Exists(full)) return null;
+            string old = full + ".old_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            Directory.Move(full, old);
+            return old;
+        }
+
+        /// <summary>写回成功后丢弃暂存的旧备份；失败路径不调用它，旧还原点得以保留。</summary>
+        void DiscardOldBackup(string oldBackup)
+        {
+            if (oldBackup == null) return;
+            try { if (Directory.Exists(oldBackup)) Directory.Delete(oldBackup, true); }
+            catch (IOException) { /* 旧备份残留不影响新备份可用，下次可手动清理 */ }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        /// <summary>当前客户端 _.index.bin 的指纹（SHA256）。游戏更新后必然变化，
+        /// 用于给备份与纯净存档建立版本基线。</summary>
+        public string IndexFingerprint()
+        {
+            string idxPath = Path.Combine(GameDir, "Bundles2", "_.index.bin");
+            using var sha = SHA256.Create();
+            using var fs = new FileStream(idxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+        }
+
+        /// <summary>写回前检查：游戏进程运行中拒绝写回，避免半写入且文件被占用导致损坏。</summary>
+        public static bool IsGameRunning()
+        {
+            foreach (var name in new[] { "PathOfExile_x64", "PathOfExile" })
+                try { if (Process.GetProcessesByName(name).Length > 0) return true; }
+                catch (InvalidOperationException) { }
+            return false;
         }
 
         /// <summary>通用写回：支持多文件、尺寸变化（重组 bundle + 原地改索引文件表/包表）。
+        /// 事务性保证：① 写回前检测游戏进程，运行中拒绝；② 全部新内容先写 .tmp 临时文件，
+        /// 全部成功后再逐个原子替换正式文件；③ 内存索引的改动在全部临时文件写完后才提交；
+        /// ④ 任一步失败则回滚内存索引并保留旧备份（forceBackup 时旧备份只是改名暂存）。
         /// 写前把受影响文件的「原版」备份到游戏目录 __POE_Tools_Backup（已存在则不重复备份）。
-        /// forceBackup=true 时先清除整个备份目录，以当前客户端重新建立一份完整原版备份。返回备份目录。</summary>
+        /// forceBackup=true 时以当前客户端重新建立一份完整原版备份。返回备份目录。</summary>
         public string WriteBack2(IReadOnlyList<FileWrite> writes, bool forceBackup = false)
         {
             if (writes.Count == 0) return null;
 
+            if (IsGameRunning())
+                throw new InvalidOperationException("检测到流放之路客户端正在运行，请先完全退出游戏再写回，避免文件占用导致客户端损坏。");
+
             string bdir = BackupRoot;
-            if (forceBackup) ClearBackupForRewrite(bdir);
-
-            // 1. 定位并按 bundle 分组
-            var byBundle = new SortedDictionary<int, List<(IndexFileRecord rec, byte[] content)>>();
-            foreach (var w in writes)
-            {
-                var rec = Index.FindFile(w.Path) ?? throw new FileNotFoundException("index 中找不到: " + w.Path);
-                if (!byBundle.TryGetValue(rec.BundleId, out var list))
-                    byBundle[rec.BundleId] = list = new();
-                list.Add((rec, w.NewBytes));
-            }
-
-            // 2. 备份「原版」文件：游戏目录下 __POE_Tools_Backup，按相对路径保存
-            //    只存一次：目标文件已存在就跳过，保证备份永远是首次打补丁前的原始版本。
             string idxPath = Path.Combine(GameDir, "Bundles2", "_.index.bin");
+            byte[] rawBackup = (byte[])Index.RawIndexData.Clone();   // 内存索引快照，失败时回滚
+            // 元数据对象字段也一并快照：PatchFileEntryAt/PatchBundleSize 同时改 raw 与这些字段
+            var offsetsBackup = Index.FileList.Select(r => r.Offset).ToArray();
+            var sizesBackup = Index.FileList.Select(r => r.Size).ToArray();
+            var bundleSizesBackup = Index.Bundles.Select(b => b.UncompressedSize).ToArray();
+            string oldBackup = null;
+            bool committed = false;
+
+            // 第 0 步（forceBackup）：旧备份改名暂存，不删除——失败时还能拿回来
+            if (forceBackup) oldBackup = StageOldBackup(bdir);
+
+            // 收集所有待提交内容：(目标路径, 新字节)，全部算完并写 tmp 后才统一提交
+            var pending = new List<(string dest, byte[] data, bool isIndex)>();
+            try
             {
+                // 1. 定位并按 bundle 分组（先全部校验，缺一个就整体失败，不写任何文件）
+                var byBundle = new SortedDictionary<int, List<(IndexFileRecord rec, byte[] content)>>();
+                foreach (var w in writes)
+                {
+                    var rec = Index.FindFile(w.Path) ?? throw new FileNotFoundException("index 中找不到: " + w.Path);
+                    if (!byBundle.TryGetValue(rec.BundleId, out var list))
+                        byBundle[rec.BundleId] = list = new();
+                    list.Add((rec, w.NewBytes));
+                }
+
+                // 2. 备份原版文件（备份失败不影响后续，但记 manifest）
                 Directory.CreateDirectory(bdir);
                 var manifest = BackupManifest.Load(bdir);
+                if (string.IsNullOrEmpty(manifest.IndexHash))
+                    manifest.IndexHash = IndexFingerprint();   // 首次备份记录客户端版本基线
                 var targets = new List<string> { idxPath };
                 foreach (var bid in byBundle.Keys)
                 {
@@ -421,64 +481,96 @@ namespace RedBeastTool.Core
                 {
                     string rel = Path.GetRelativePath(GameDir, src);
                     if (Path.IsPathRooted(rel) || rel.StartsWith(".."))
-                        rel = "Bundles2/" + Path.GetFileName(src);   // 兜底：无法算相对路径时扁平存放
+                        rel = "Bundles2/" + Path.GetFileName(src);
                     rel = rel.Replace('\\', '/');
                     string dest = Path.Combine(bdir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    if (File.Exists(dest)) continue;   // 已有原版备份：绝不覆盖
+                    if (File.Exists(dest)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     File.Copy(src, dest);
                     manifest.Add(rel, new FileInfo(dest).Length);
                 }
                 manifest.Save(bdir);
-            }
 
-            // 3. 重组每个受影响 bundle（未改动文件按原内容顺序重排，改动的替换）
-            var recIndex = new Dictionary<IndexFileRecord, int>(Index.FileList.Count);
-            for (int i = 0; i < Index.FileList.Count; i++) recIndex[Index.FileList[i]] = i;
-            foreach (var kv in byBundle)
-            {
-                int bid = kv.Key;
-                var bundle = Index.Bundles[bid];
-                if (bundle.FilePath == null)
-                    throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
-                var contents = new Dictionary<IndexFileRecord, byte[]>();
-                foreach (var (rec, content) in kv.Value) contents[rec] = content;
-
-                var bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), Oodle);
-                var data = bf.ReadAll();
-                var files = new List<IndexFileRecord>();
-                foreach (var rec in Index.FileList)
-                    if (rec.BundleId == bid) files.Add(rec);
-                files.Sort((a, b) => a.Offset.CompareTo(b.Offset));
-
-                using var ms = new MemoryStream();
-                foreach (var rec in files)
+                // 3. 在内存索引副本上做全部改动，并把结果写入临时文件（尚未替换正式文件）
+                var recIndex = new Dictionary<IndexFileRecord, int>(Index.FileList.Count);
+                for (int i = 0; i < Index.FileList.Count; i++) recIndex[Index.FileList[i]] = i;
+                foreach (var kv in byBundle)
                 {
-                    byte[] content = contents.TryGetValue(rec, out var nb)
-                        ? nb
-                        : data.AsSpan(rec.Offset, rec.Size).ToArray();
-                    int off = (int)ms.Position;
-                    ms.Write(content, 0, content.Length);
-                    Index.PatchFileEntryAt(recIndex[rec], off, content.Length);
+                    int bid = kv.Key;
+                    var bundle = Index.Bundles[bid];
+                    if (bundle.FilePath == null)
+                        throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
+                    var contents = new Dictionary<IndexFileRecord, byte[]>();
+                    foreach (var (rec, content) in kv.Value) contents[rec] = content;
+
+                    var bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), Oodle);
+                    var data = bf.ReadAll();
+                    var files = new List<IndexFileRecord>();
+                    foreach (var rec in Index.FileList)
+                        if (rec.BundleId == bid) files.Add(rec);
+                    files.Sort((a, b) => a.Offset.CompareTo(b.Offset));
+
+                    using var ms = new MemoryStream();
+                    foreach (var rec in files)
+                    {
+                        byte[] content = contents.TryGetValue(rec, out var nb)
+                            ? nb
+                            : data.AsSpan(rec.Offset, rec.Size).ToArray();
+                        int off = (int)ms.Position;
+                        ms.Write(content, 0, content.Length);
+                        Index.PatchFileEntryAt(recIndex[rec], off, content.Length);
+                    }
+                    var newData = ms.ToArray();
+                    Index.PatchBundleSize(bid, newData.Length);
+                    pending.Add((bundle.FilePath, bf.Save(newData, Oodle), false));
                 }
-                var newData = ms.ToArray();
-                Index.PatchBundleSize(bid, newData.Length);
 
-                var newBundle = bf.Save(newData, Oodle);
-                var tmp = bundle.FilePath + ".tmp_patch";
-                File.WriteAllBytes(tmp, newBundle);
-                File.Delete(bundle.FilePath);
-                File.Move(tmp, bundle.FilePath);
+                var oldIdxBf = new BundleFile(File.ReadAllBytes(idxPath), Oodle);
+                pending.Add((idxPath, oldIdxBf.Save(Index.RawIndexData, Oodle), true));
+
+                // 4. 全部内容就绪：先写全部 .tmp，成功后原子替换正式文件（同目录 Move 为原子操作）
+                var staged = new List<string>();
+                foreach (var (dest, data, _) in pending)
+                {
+                    string tmp = dest + ".tmp_patch";
+                    File.WriteAllBytes(tmp, data);
+                    staged.Add(tmp);
+                }
+                foreach (var (dest, _, _) in pending)
+                {
+                    string tmp = dest + ".tmp_patch";
+                    File.Move(tmp, dest, overwrite: true);   // .NET 6+ 同卷原子替换，无 Delete 窗口
+                }
+                committed = true;
+
+                // 5. 全部成功后才清理旧备份、失效会话缓存（强制备份后原版内容已变）
+                DiscardOldBackup(oldBackup);
+                _pristineIndex = null;
+                _pristineTried = false;
+                ClearExtractCache();
+                return bdir;
             }
-
-            // 4. 重写 _.index.bin（原地改过的索引数据整体重压缩，未变 chunk 复用）
-            var oldIdxBf = new BundleFile(File.ReadAllBytes(idxPath), Oodle);
-            var newIdx = oldIdxBf.Save(Index.RawIndexData, Oodle);
-            var tmpIdx = idxPath + ".tmp_patch";
-            File.WriteAllBytes(tmpIdx, newIdx);
-            File.Delete(idxPath);
-            File.Move(tmpIdx, idxPath);
-            return bdir;
+            catch
+            {
+                // 回滚内存索引：磁盘未提交，内存也必须回到写回前状态
+                Buffer.BlockCopy(rawBackup, 0, Index.RawIndexData, 0, rawBackup.Length);
+                for (int i = 0; i < Index.FileList.Count && i < offsetsBackup.Length; i++)
+                {
+                    Index.FileList[i].Offset = offsetsBackup[i];
+                    Index.FileList[i].Size = sizesBackup[i];
+                }
+                for (int i = 0; i < Index.Bundles.Count && i < bundleSizesBackup.Length; i++)
+                    Index.Bundles[i].UncompressedSize = bundleSizesBackup[i];
+                foreach (var (dest, _, _) in pending)
+                {
+                    string tmp = dest + ".tmp_patch";
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
+                }
+                // 若已部分提交（有文件成功替换），尽力恢复：forceBackup 的旧备份改名退回
+                if (!committed && oldBackup != null && Directory.Exists(oldBackup) && !Directory.Exists(bdir))
+                    Directory.Move(oldBackup, bdir);
+                throw;   // 保留旧备份（forceBackup 时 .old_ 目录未动），由上层提示用户
+            }
         }
 
         /// <summary>按路径正则列出索引内文件（小写路径）。</summary>
@@ -509,12 +601,26 @@ namespace RedBeastTool.Core
         /// 备份只保存首次打补丁前的原版，因此还原后即回到最初状态。返回还原的文件数。</summary>
         public static int RestoreAll(string gameDir)
         {
+            if (IsGameRunning())
+                throw new InvalidOperationException("检测到流放之路客户端正在运行，请先完全退出游戏再还原。");
+
             string root = Path.Combine(gameDir, "__POE_Tools_Backup");
             if (!Directory.Exists(root))
                 throw new DirectoryNotFoundException("游戏目录下没有备份（__POE_Tools_Backup）");
             var rels = ListBackupFiles(gameDir);
             if (rels.Count == 0)
                 throw new InvalidOperationException("备份目录为空，没有可还原的原版文件");
+
+            // 备份完整性校验：manifest 声明的每个原版文件都在，才允许整体覆盖。
+            // 注意 index 指纹在打补丁后本来就会变化（补丁重写索引），不能拿当前 index 与备份直接比；
+            // 游戏更新后的版本失配由 PatchStore 的 IndexHash 基线在预览阶段拦截并提示。
+            var manifest = BackupManifest.Load(root);
+            foreach (var e in manifest.Entries)
+            {
+                string f = Path.Combine(root, e.Rel.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(f))
+                    throw new FileNotFoundException("备份文件缺失，拒绝还原：" + e.Rel);
+            }
 
             int n = 0;
             foreach (var rel in rels)

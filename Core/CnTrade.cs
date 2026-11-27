@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RedBeastTool.Wpf;
 
 namespace RedBeastTool.Core
 {
@@ -181,7 +182,13 @@ namespace RedBeastTool.Core
                     }
                 }
             }
-            catch { }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                // 不再完全吞掉：调用方据此区分「官方无联赛」与「拉取失败」
+                Log.Warn("国服联赛列表拉取失败: " + ex.Message);
+                throw;
+            }
             return list;
         }
 
@@ -218,7 +225,7 @@ namespace RedBeastTool.Core
                 "\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"monster.beast\"}}}}}," +
                 "\"sort\":{\"price\":\"asc\"}}";
 
-            var search = new HttpRequestMessage(HttpMethod.Post, $"{Host}/api/trade/search/{Uri.EscapeDataString(league)}")
+            using var search = new HttpRequestMessage(HttpMethod.Post, $"{Host}/api/trade/search/{Uri.EscapeDataString(league)}")
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),
             };
@@ -289,7 +296,7 @@ namespace RedBeastTool.Core
             // 2) fetch：一次取回第一页明细
             try
             {
-                var fetch = new HttpRequestMessage(HttpMethod.Get,
+                using var fetch = new HttpRequestMessage(HttpMethod.Get,
                     $"{Host}/api/trade/fetch/{string.Join(",", ids)}?query={Uri.EscapeDataString(qid)}");
                 AddCookie(fetch, poesessid);
                 using var resp = await Http.SendAsync(fetch, ct);

@@ -39,6 +39,9 @@ rem  Full rebuild re-copies config.ini from source and overwrites user settings.
 rem  Keep a copy and put it back right after MSBuild finishes.
 if exist "%CFG%" copy /Y "%CFG%" "%CFGBAK%" >nul 2>nul
 
+rem  Clear obj cache: stale markup-compile/assets paths survive AssemblyName or
+rem  directory moves and can break BAML resource URIs after a rename.
+if exist "%~dp0obj" rmdir /S /Q "%~dp0obj" >nul 2>nul
 echo [2/3] Building Release (full rebuild, incremental disabled)...
 echo        SDK: "%DOTNET%"
 "%DOTNET%" build "%PROJ%" -c Release --no-incremental -v:minimal -flp:logfile="%LOG%"
