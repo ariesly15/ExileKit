@@ -580,7 +580,7 @@
 
                 <!-- ============ 画面增强页 ============ -->
                 <ScrollViewer x:Name="GraphicsPage" Grid.RowSpan="2"
-                              VerticalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Hidden"
                               Visibility="Visible">
                     <StackPanel IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}"
                                >
@@ -974,7 +974,7 @@
 
                 <!-- ============ 设置页 ============ -->
                 <ScrollViewer x:Name="SettingsPage" Grid.RowSpan="2"
-                              VerticalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Hidden"
                               Visibility="Collapsed">
                     <StackPanel>
 
@@ -1628,8 +1628,9 @@
     <!-- ============ 技能配置弹窗（技能屏蔽 / 灵体去除共用） ============ -->
     <Grid x:Name="SkillConfigOverlay" Visibility="Collapsed" Background="#73000000"
           KeyDown="SkillConfigOverlay_KeyDown">
-        <Border Width="560" MaxHeight="620" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" CornerRadius="12" Padding="20,16"
+        <!-- MaxWidth + Stretch：宽窗口时固定 560 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
+        <Border MaxWidth="560" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Margin="24,0" Background="White" CornerRadius="12" Padding="20,16"
                 Effect="{StaticResource PopShadow}">
             <Grid>
                 <Grid.RowDefinitions>
@@ -1656,18 +1657,31 @@
                             Style="{StaticResource TextButton}" FontSize="11" Margin="8,0,0,0" />
                 </Grid>
 
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MinHeight="240">
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" MinHeight="240">
                     <ItemsControl x:Name="SkillItemList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="#F7F8FA" CornerRadius="6" Padding="8,6" Margin="0,0,0,5">
+                                <!-- 整行可点：CheckBox 不接管鼠标，点击交给 Border 统一切换 -->
+                                <Border CornerRadius="6" Padding="8,6" Margin="0,0,0,5"
+                                        Cursor="Hand" MouseLeftButtonUp="SkillRow_Click">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#F7F8FA" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#EDEFF3" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding Checked, Mode=TwoWay}"
-                                                  Click="SkillItemCheck_Click" />
+                                        <CheckBox Style="{StaticResource CellTriCheck}"
+                                                  VerticalAlignment="Center" IsHitTestVisible="False"
+                                                  IsChecked="{Binding Checked, Mode=TwoWay}" />
                                         <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Cn}" FontSize="12" FontWeight="SemiBold"
@@ -1687,12 +1701,15 @@
                 </ScrollViewer>
 
                 <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button Content="全选当前结果" Click="SkillSelectAll_Click" Style="{StaticResource TextButton}" FontSize="11" />
-                        <Button Content="清空选择" Click="SkillSelectNone_Click" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
+                    <!-- 左侧按钮、右侧计数：Grid 双列让计数与按钮底部基线对齐并垂直居中 -->
+                    <Grid Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Button Content="全选当前结果" Click="SkillSelectAll_Click" Style="{StaticResource TextButton}" FontSize="11" />
+                            <Button Content="清空选择" Click="SkillSelectNone_Click" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
+                        </StackPanel>
                         <TextBlock x:Name="SkillCountInfo" Text="已选 0 · 显示 0" FontSize="11"
-                                   Foreground="#9AA0A6" Margin="0,0,0,0" HorizontalAlignment="Right" />
-                    </StackPanel>
+                                   Foreground="#9AA0A6" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
                     <!-- Boss 保护 + 小字解释 -->
                     <CheckBox x:Name="BossProtectCheck" Content="自动保留 Boss 关键提示（推荐）"
                               Style="{StaticResource LabeledTriCheck}" Margin="0,0,0,4"

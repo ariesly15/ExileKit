@@ -24,3 +24,6 @@ desktop.ini
 .workbuddy/cleanup_backup_*.zip
 .workbuddy/tmp/
 .workbuddy/desktop_shortcut_backup_*/
+
+# Local SSH key for pushing (never commit private keys)
+.workbuddy/ssh/

@@ -16,8 +16,6 @@
       "name": "技能屏蔽",
       "items": [
         { "id": "abyssal_rat", "cn": "深渊噪鼠（测试）", "en": "Abyssal Rat", "pathPrefix": "metadata/effects/spells/abyssal_cry/", "verified": false, "boss": false },
-        { "id": "all_mirror", "cn": "全部镜像", "en": "All Mirrors", "pathPrefix": "metadata/effects/spells/", "verified": false, "boss": false, "wildcard": true },
-        { "id": "all", "cn": "全部", "en": "All", "pathPrefix": "metadata/effects/spells/", "verified": false, "boss": false, "wildcard": true },
         { "id": "radiant_fireball", "cn": "辐射之火球", "en": "Radiant Fireball", "pathPrefix": "metadata/effects/spells/fireball/", "verified": true, "boss": false },
         { "id": "shrine_fx", "cn": "各类神龛特效", "en": "Shrine Effects", "pathPrefix": "metadata/effects/spells/shrine/", "verified": false, "boss": false },
         { "id": "doom_blast", "cn": "末日爆炸", "en": "Doom Blast", "pathPrefix": "metadata/effects/spells/doom_blast/", "verified": true, "boss": false },

@@ -134,8 +134,12 @@ namespace RedBeastTool.Wpf
     /// <summary>技能配置弹窗里的可勾选条目。</summary>
     public class SkillItemVm : INotifyPropertyChanged
     {
-        public string Id = "", Cn = "", En = "", PathPrefix = "";
-        public bool Verified;
+        // 必须是属性：WPF 数据绑定（{Binding Cn}）不认公共字段，写成字段会静默绑定失败、显示为空。
+        public string Id { get; set; } = "";
+        public string Cn { get; set; } = "";
+        public string En { get; set; } = "";
+        public string PathPrefix { get; set; } = "";
+        public bool Verified { get; set; }
         bool _checked;
         public bool Checked
         {
@@ -568,6 +572,49 @@ namespace RedBeastTool.Wpf
             BossProtectCheck.IsChecked = _uiBossProtect;
             RefreshSkillList();
             SkillConfigOverlay.Visibility = Visibility.Visible;
+            // 静态表里的 verified 是手工标的，和当前客户端未必一致：异步用 bundle 索引实测一次，
+            // 把 ✓/? 改成真实结果（找不到的项写入时本来也会跳过，这里只是提前让用户看到）。
+            _ = VerifySkillPathsAsync(groupId);
+        }
+
+        /// <summary>用当前客户端 bundle 索引核对每个条目的路径是否存在，刷新弹窗里的 ✓/?。</summary>
+        async Task VerifySkillPathsAsync(string groupId)
+        {
+            var session = _session;
+            if (session == null || !session.PathsAvailable) return;
+            var items = _configItems;
+            if (items.Count == 0) return;
+            List<(SkillItemVm item, bool ok)> results;
+            try
+            {
+                results = await Task.Run(() =>
+                {
+                    var list = new List<(SkillItemVm item, bool ok)>(items.Count);
+                    foreach (var it in items)
+                    {
+                        bool ok = false;
+                        try
+                        {
+                            string pat = Regex.Escape(it.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$";
+                            ok = session.FindFiles(pat).Count > 0;
+                        }
+                        catch { }
+                        list.Add((it, ok));
+                    }
+                    return list;
+                });
+            }
+            catch { return; }
+            // 弹窗已关闭或已切到另一分组，丢弃这次结果
+            if (_configuringGroup != groupId || !ReferenceEquals(items, _configItems)) return;
+            int changed = 0, hit = 0;
+            foreach (var (item, ok) in results)
+            {
+                if (ok) hit++;
+                if (item.Verified != ok) { item.Verified = ok; changed++; }
+            }
+            if (changed > 0) RefreshSkillList();
+            Log.Info($"技能路径核对 · {hit}/{results.Count} 命中 · {changed} 项状态更新");
         }
 
         void RefreshSkillList()
@@ -585,9 +632,13 @@ namespace RedBeastTool.Wpf
         private void SkillSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshSkillList();
         private void SkillClearSearch_Click(object sender, RoutedEventArgs e) => SkillSearchBox.Text = "";
 
-        private void SkillItemCheck_Click(object sender, RoutedEventArgs e)
+        /// <summary>点击整行切换勾选（CheckBox 本身 IsHitTestVisible=false，避免与行点击重复触发）。</summary>
+        private void SkillRow_Click(object sender, MouseButtonEventArgs e)
         {
+            if ((sender as FrameworkElement)?.DataContext is not SkillItemVm vm) return;
+            vm.Checked = !vm.Checked;
             SkillCountInfo.Text = $"已选 {_configItems.Count(i => i.Checked)} · 显示 {(SkillItemList.ItemsSource as System.Collections.ICollection)?.Count ?? 0}";
+            e.Handled = true;
         }
 
         private void SkillSelectAll_Click(object sender, RoutedEventArgs e)
@@ -1596,8 +1647,12 @@ namespace RedBeastTool.Wpf
             if (_uiNoCorpse != _manNoCorpse) n++;
             if (_uiParticleLevel != _manParticleLevel) n++;
             if (_uiMudLevel != _manMudLevel) n++;
-            if (_uiSkillBlock != _manSkillBlock || _uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)) n++;
-            if (_uiSpectre != _manSpectre || !_selectedSpectres.SetEquals(_manSpectres)) n++;
+            // 开关关着时勾选清单不产生任何补丁，改动它不应让主页出现「应用」按钮；
+            // 只有开关本身变化，或开关打开时清单/档位变化才算待应用。
+            if (_uiSkillBlock != _manSkillBlock
+                || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)))) n++;
+            if (_uiSpectre != _manSpectre
+                || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres))) n++;
             return n;
         }
 
@@ -1606,8 +1661,10 @@ namespace RedBeastTool.Wpf
             => _uiNoCorpse != _manNoCorpse
             || _uiParticleLevel != _manParticleLevel
             || _uiMudLevel != _manMudLevel
-            || _uiSkillBlock != _manSkillBlock || _uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)
-            || _uiSpectre != _manSpectre || !_selectedSpectres.SetEquals(_manSpectres);
+            || _uiSkillBlock != _manSkillBlock
+            || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)))
+            || _uiSpectre != _manSpectre
+            || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres));
 
         bool _pendingRefreshQueued;
         /// <summary>合并高频勾选变化：一帧内多次改动只刷新一次（批量勾选时避免 480 次重算）。</summary>
