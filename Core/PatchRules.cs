@@ -136,6 +136,14 @@ namespace RedBeastTool.Core
             return best;
         }
 
+        /// <summary>小地图全开需要 RenderVisibility 给 visibility 设下限。只要不是这个形态
+        /// （包括原版、旧版早退补丁、只改了 reset 颜色的半成品、强制全亮版本），都算需要修复。</summary>
+        static readonly Regex MinimapForcedRevealRx = new(
+            @"res_color\.r\s*=\s*max\(\s*res_color\.r\s*,\s*0\.18f\s*\);\s*return\s+res_color;\s*\}",
+            RegexOptions.Compiled);
+
+        public static bool NeedsMinimapRepair(string text) => !MinimapForcedRevealRx.IsMatch(text);
+
         /// <summary>仅改写已打补丁着色器里的迷雾颜色（用于已开启状态下的换色）。</summary>
         public static List<TextEdit> MinimapColorEdits(string colorId) => new()
         {
@@ -153,7 +161,7 @@ namespace RedBeastTool.Core
             {
                 Id = IdMinimap,
                 Name = "小地图全开",
-                Marker = @"desired_mist_color_rgb|visibility_reset > 0\.5f\)\s*\{\s*res_color",
+                Marker = @"desired_mist_color_rgb|res_color\.r\s*=\s*max\(\s*res_color\.r\s*,\s*0\.18f\s*\)",
                 MarkerFile = @"shaders/minimap_.*pixel\.hlsl$",
             };
             minimap.RulesOn.Add(new PatchRule
@@ -161,16 +169,23 @@ namespace RedBeastTool.Core
                 PathPattern = @"shaders/minimap_visibility_pixel\.hlsl$",
                 Edits =
                 {
-                    Rep(Esc("if(visibility_reset > 0.5f)"),
+                    // 关键：不能 return，否则回城/换图触发 visibility_reset 时会挡住后面
+                    // visibility_fully_revealed 的完全揭示覆盖，导致小地图看起来失效。
+                    // 同时兼容旧版带 return 的错误补丁形态，点击应用即可自动修复。
+                    Rep(@"if\s*\(\s*visibility_reset\s*>\s*0\.5f\s*\)\s*(?:\{\s*res_color\s*=\s*float4\([^;]*\);\s*return\s+res_color;\s*\}|res_color\s*=\s*float4\([^;]*\);)",
 @"if(visibility_reset > 0.5f)
-        {
-          res_color = float4(0.18f, 0.0f, 0.0f, 1.0f);
-          return res_color;
-        }
-          ",
-                        "未探索区域改为固定暗红色", unless: @"res_color = float4\(0\.18f"),
-                    Rep(Esc("res_color = float4(0.0f, 0.0f, 0.0f, 1.0f);"), "", "移除小地图迷雾黑色渲染",
-                        unless: @"res_color = float4\(0\.18f"),
+        res_color = float4(0.18f, 0.0f, 0.0f, 1.0f);",
+                        "未探索区域改暗红（保留完全揭示覆盖）",
+                        unless: @"visibility_reset\s*>\s*0\.5f\)\s*res_color\s*=\s*float4\(\s*0\.18f"),
+                    // 游戏侧的 visibility_fully_revealed 在回城/重新进图后可能变 false。
+                    // 这里给 visibility 一个下限：已探索区域保留原亮度，未探索区域至少 0.18
+                    // （BlendMinimap 里 *2 后约 0.36，暗但可辨），这样既有全图，又能区分走过与否。
+                    Rep(@"return\s+res_color;\s*\}",
+@"res_color.r = max(res_color.r, 0.18f);
+return res_color;
+}",
+                        "未探索区域保持最低可见度（保留已探索/未探索明暗区分）",
+                        unless: @"res_color\.r\s*=\s*max\(\s*res_color\.r\s*,\s*0\.18f\s*\);\s*return\s+res_color;\s*\}"),
                 },
             });
             string mist = MistColorFloat3(minimapColor);

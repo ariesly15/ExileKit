@@ -213,6 +213,7 @@ namespace RedBeastTool.Wpf
         // ---------- 画面增强（补丁）状态 ----------
         PatchStore _store = new();
         bool _diskMinimap, _diskFog, _diskViewOn;   // 客户端当前实际状态
+        bool _minimapNeedsRepair;                   // 旧版补丁带 return，回城后失效，需重写 visibility 着色器
         int _diskViewMult = 3;
         double _diskViewRaw = 3;                    // 客户端实际倍数的原始值（可能不在 2/3/4/5）
         bool _uiMinimap, _uiFog, _uiViewOn;         // UI 目标状态（加载后回显磁盘状态）
@@ -1096,6 +1097,7 @@ namespace RedBeastTool.Wpf
                 (_diskMinimap, _diskFog, _diskViewOn, _diskViewMult, _diskMinimapColor) = await Task.Run(() =>
                 {
                     bool mm = false, fog = false, vOn = false;
+                    _minimapNeedsRepair = false;
                     int vMult = 3;
                     double vRaw = 3;
                     string colorId = _uiMinimapColor;
@@ -1105,6 +1107,7 @@ namespace RedBeastTool.Wpf
                         foreach (var p in _session.FindFiles(Patches.PatMinimapVis))
                         {
                             var (text, _, _) = Patches.DecodeAuto(_session.ExtractFile(p));
+                            if (Patches.NeedsMinimapRepair(text)) _minimapNeedsRepair = true;
                             // 我们自己的标记；或原版黑色迷雾渲染已被移除（＝被任意工具改过）
                             if (Regex.IsMatch(text, mini.Marker) ||
                                 !Regex.IsMatch(text, @"res_color\s*=\s*float4\(\s*0\.0f\s*,\s*0\.0f\s*,\s*0\.0f"))
@@ -1223,7 +1226,7 @@ namespace RedBeastTool.Wpf
             if (_session.PathsAvailable)
             {
                 if (_uiMinimap != _diskMinimap ||
-                    (_uiMinimap && _uiMinimapColor != _diskMinimapColor)) n++;
+                    (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair))) n++;
                 if (_uiViewOn != _diskViewOn ||
                     (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult)) n++;
                 if (_uiFog != _diskFog) n++;
@@ -1298,13 +1301,13 @@ namespace RedBeastTool.Wpf
             var feats = Patches.All(_uiViewDist > 0 ? _uiViewDist : _diskViewMult, _uiMinimapColor);
 
             bool minimapPending = _uiMinimap != _diskMinimap ||
-                                  (_uiMinimap && _uiMinimapColor != _diskMinimapColor);
+                                  (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair));
             if (minimapPending)
             {
                 var mini = Patches.Find(feats, Patches.IdMinimap);
                 if (!_uiMinimap) PlanRestore([Patches.PatMinimapVis, Patches.PatMinimapBlend], "小地图全开");
-                else if (_diskMinimap) PlanMinimapRecolor();   // 已开启，仅换色
-                else PlanPatchOn(mini);
+                else if (_diskMinimap && !_minimapNeedsRepair) PlanMinimapRecolor();   // 已开启且无需修复，仅换色
+                else PlanPatchOn(mini);   // 新开启，或旧补丁需要重写 visibility 着色器
             }
 
             bool viewPending = _uiViewOn != _diskViewOn ||
@@ -1615,6 +1618,7 @@ namespace RedBeastTool.Wpf
                 _diskShown = _session.Rows.ToDictionary(r => r.Row, r => r.Shown);
                 _diskMinimap = _uiMinimap;
                 _diskMinimapColor = _uiMinimapColor;
+                _minimapNeedsRepair = false;
                 _diskFog = _uiFog;
                 _diskViewOn = _uiViewOn;
                 if (_uiViewDist > 0)
