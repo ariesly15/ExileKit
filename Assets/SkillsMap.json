@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "note": "技能屏蔽/灵体去除映射表。pathPrefix 为 metadata/effects/ 下的路径前缀，运行时校验存在性；verified=false 的项在客户端找不到对应目录时会跳过并记日志。用户自定义项放 dist/user_skills.json，合并时按 id 覆盖内置项。",
+  "bossProtection": [
+    "metadata/effects/spells/monsters_effects/atlasofworldsbosses/",
+    "metadata/effects/spells/monsters_effects/league_betrayal/bosscatarina/",
+    "metadata/effects/spells/monsters_effects/league_legion/rewardsystem/",
+    "metadata/effects/spells/atlasofworldsbosses/",
+    "metadata/effects/spells/delirium/",
+    "metadata/effects/spells/shaper/",
+    "metadata/effects/spells/elder/"
+  ],
+  "groups": [
+    {
+      "id": "skills",
+      "name": "技能屏蔽",
+      "items": [
+        { "id": "abyssal_rat", "cn": "深渊噪鼠（测试）", "en": "Abyssal Rat", "pathPrefix": "metadata/effects/spells/abyssal_cry/", "verified": false, "boss": false },
+        { "id": "all_mirror", "cn": "全部镜像", "en": "All Mirrors", "pathPrefix": "metadata/effects/spells/", "verified": false, "boss": false, "wildcard": true },
+        { "id": "all", "cn": "全部", "en": "All", "pathPrefix": "metadata/effects/spells/", "verified": false, "boss": false, "wildcard": true },
+        { "id": "radiant_fireball", "cn": "辐射之火球", "en": "Radiant Fireball", "pathPrefix": "metadata/effects/spells/fireball/", "verified": true, "boss": false },
+        { "id": "shrine_fx", "cn": "各类神龛特效", "en": "Shrine Effects", "pathPrefix": "metadata/effects/spells/shrine/", "verified": false, "boss": false },
+        { "id": "doom_blast", "cn": "末日爆炸", "en": "Doom Blast", "pathPrefix": "metadata/effects/spells/doom_blast/", "verified": true, "boss": false },
+        { "id": "vaal_molten_shell", "cn": "瓦尔熔岩护盾", "en": "Vaal Molten Shell", "pathPrefix": "metadata/effects/spells/vaal_molten_shell/", "verified": false, "boss": false },
+        { "id": "blood_sacrament", "cn": "Blood Sacrament", "en": "Blood Sacrament", "pathPrefix": "metadata/effects/spells/blood_sacrament/", "verified": false, "boss": false },
+        { "id": "herald_of_agony", "cn": "苦痛之捷", "en": "Herald of Agony", "pathPrefix": "metadata/effects/spells/herald/agony/", "verified": true, "boss": false },
+        { "id": "herald_of_ash", "cn": "灰烬之捷", "en": "Herald of Ash", "pathPrefix": "metadata/effects/spells/herald/fire/", "verified": true, "boss": false },
+        { "id": "herald_of_ice", "cn": "寒冰之捷", "en": "Herald of Ice", "pathPrefix": "metadata/effects/spells/herald/ice/", "verified": true, "boss": false },
+        { "id": "herald_of_purity", "cn": "纯净之捷", "en": "Herald of Purity", "pathPrefix": "metadata/effects/spells/herald/purple/", "verified": true, "boss": false },
+        { "id": "herald_of_thunder", "cn": "闪电之捷", "en": "Herald of Thunder", "pathPrefix": "metadata/effects/spells/herald/lightning/", "verified": true, "boss": false },
+        { "id": "holy_flame_totem", "cn": "圣焰图腾", "en": "Holy Flame Totem", "pathPrefix": "metadata/effects/spells/totems/", "verified": false, "boss": false },
+        { "id": "rain_of_arrows", "cn": "箭雨", "en": "Rain of Arrows", "pathPrefix": "metadata/effects/spells/rain_of_arrows/", "verified": true, "boss": false },
+        { "id": "summon_phantasm", "cn": "召唤魔化灵像", "en": "Summon Phantasm", "pathPrefix": "metadata/effects/spells/summon_phantasm_onkill/", "verified": true, "boss": false },
+        { "id": "wave_of_conviction", "cn": "定罪波", "en": "Wave of Conviction", "pathPrefix": "metadata/effects/spells/wave_of_conviction/", "verified": true, "boss": false },
+        { "id": "summon_spectre", "cn": "召唤幻灵", "en": "Summon Spectre", "pathPrefix": "metadata/effects/spells/summon_spectre/", "verified": false, "boss": false },
+        { "id": "unseen_strike", "cn": "隐形打击", "en": "Unseen Strike", "pathPrefix": "metadata/effects/spells/unseen_strike/", "verified": false, "boss": false },
+        { "id": "kinetic_fusillade", "cn": "念动齐射", "en": "Kinetic Fusillade", "pathPrefix": "metadata/effects/spells/kinetic_fusillade/", "verified": true, "boss": false },
+        { "id": "shock_nova", "cn": "闪电新星", "en": "Shock Nova", "pathPrefix": "metadata/effects/spells/shock_nova/", "verified": true, "boss": false },
+        { "id": "eye_of_winter", "cn": "凛冬之眼", "en": "Eye of Winter", "pathPrefix": "metadata/effects/spells/eye_of_winter/", "verified": false, "boss": false },
+        { "id": "redemption", "cn": "救赎", "en": "Redemption", "pathPrefix": "metadata/effects/spells/redemption/", "verified": false, "boss": false },
+        { "id": "all_warcries", "cn": "所有战吼", "en": "All Warcries", "pathPrefix": "metadata/effects/spells/warcry_new/", "verified": true, "boss": false, "wildcard": true }
+      ]
+    },
+    {
+      "id": "spectres",
+      "name": "怪物灵体技能去除",
+      "items": [
+        { "id": "frost_herald_minion", "cn": "铸炼冰霜使徒", "en": "Frost Herald Minion", "pathPrefix": "metadata/effects/spells/monsters_effects/frost_sentinel_icespear/", "verified": false, "boss": false },
+        { "id": "moon_dancer", "cn": "皓月舞者", "en": "Moon Dancer", "pathPrefix": "metadata/effects/spells/monsters_effects/league_azmeri/", "verified": false, "boss": false },
+        { "id": "mantis_warrior", "cn": "螳蛇战士", "en": "Mantis Warrior", "pathPrefix": "metadata/effects/spells/monsters_effects/league_azmeri/", "verified": false, "boss": false },
+        { "id": "fortune_soul", "cn": "运势之魂", "en": "Fortune Soul", "pathPrefix": "metadata/effects/spells/monsters_effects/league_azmeri/", "verified": false, "boss": false },
+        { "id": "twisted_abyss", "cn": "扭曲深渊者", "en": "Twisted Abyss", "pathPrefix": "metadata/effects/spells/monsters_effects/league_abyss/", "verified": false, "boss": false },
+        { "id": "electric_spider", "cn": "电蜘蛛 / 扭曲深渊者", "en": "Electric Spider", "pathPrefix": "metadata/effects/spells/monsters_effects/act4/revenant/", "verified": true, "boss": false },
+        { "id": "ice_spectre", "cn": "冰灵体", "en": "Ice Spectre", "pathPrefix": "metadata/effects/spells/monsters_effects/act4/ice_elemental/", "verified": false, "boss": false },
+        { "id": "swift_colossus", "cn": "速世巨像（残次/完美）", "en": "Swift Colossus", "pathPrefix": "metadata/effects/spells/monsters_effects/league_bestiary/", "verified": false, "boss": false }
+      ]
+    }
+  ]
+}
