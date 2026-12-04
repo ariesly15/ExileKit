@@ -11,8 +11,9 @@ namespace RedBeastTool.Core
 {
     /// <summary>
     /// 性能类批量补丁：尸体隐藏、粒子数量、泥人（递进三档）、技能屏蔽、灵体技能去除。
-    /// 每一项都复用 PatchStore 纯净存档（首次写回前的原始内容）实现「从原始重建」，
-    /// 保证反复切档不会累乘、还原干净。写回仍统一走 GameSession.WriteBack2 的事务保护。
+    /// 每一项都从「纯净内容」出发计算最终目标字节，再与客户端现状比较：开启、关闭、
+    /// 换档、取消勾选都走同一条路径，不会累乘也不会留下残留补丁。
+    /// 写回统一走 GameSession.WriteBack2 的事务保护。
     /// </summary>
     public static class PerformancePatches
     {
@@ -21,7 +22,7 @@ namespace RedBeastTool.Core
         public const string IdMud = "mud";
         public const string IdSkillBlock = "skillblock";
         public const string IdSpectre = "spectre";
-        public const string IdAllSkill = "skillblock+spectre";   // 预览里两个功能合并时的标识
+        public const string IdRestore = "restore";
 
         // 粒子档位：1=少量去除(封顶15) 2=大量去除(封顶5) 3=全部去除(封顶0)
         public const int ParticleCapLight = 15, ParticleCapHeavy = 5, ParticleCapAll = 0;
@@ -30,12 +31,14 @@ namespace RedBeastTool.Core
 
         const string MonsterOt = "metadata/monsters/monster.ot";
         const string PetPath = @"metadata/(particles|effects)/.*\.pet$";
-        const string EnvAoPath = @"metadata/effects/environment/.*\.(ao|aoc)$";
+        // 负向前瞻排除 league_affliction*：那批文件归「去雾」功能管理（它清的块更多），
+        // 泥人补丁若碰它们会与去雾互相覆盖；还原扫描也不能把它们当性能补丁还原。
+        const string EnvAoPath = @"metadata/effects/environment/(?!league_affliction).*\.(ao|aoc)$";
         const string SpellAoPath = @"metadata/effects/spells/.*\.(ao|aoc)$";
         const string BloomPath = @"shaders/(bloomcutoff|bloomgather)\.hlsl$";
         const string DdsPath = @"\.dds$";
 
-        // 尸体补丁三行（SneedSmoother/PoeFixer 权威做法：复活时恢复渲染，召唤 BD 不受影响）
+        // 尸体补丁三行（社区工具权威做法：复活时恢复渲染，召唤 BD 不受影响）
         const string CorpseOnDeath = "on_death = {RemoveEffects(); DisableRendering();}";
         const string CorpseOnSpawnedDead = "on_spawned_dead = {RemoveEffects(); DisableRendering();}";
         const string CorpseOnRevive = "on_start_Revive = {RemoveEffects(); EnableRendering();}";
@@ -101,7 +104,7 @@ namespace RedBeastTool.Core
                     foreach (var p in bp.EnumerateArray())
                     {
                         var s = p.GetString();
-                        if (!string.IsNullOrEmpty(s) && !map.BossProtection.Contains(s)) map.BossProtection.Add(s);
+                        if (!string.IsNullOrEmpty(s) && !map.BossProtection.Contains(s)) map.BossProtection.Add(s.ToLowerInvariant());
                     }
             }
             return map;
@@ -157,41 +160,20 @@ namespace RedBeastTool.Core
         public sealed class BuildOptions
         {
             public bool Corpse, SkillBlock, SpectreBlock, BossProtect = true;
-            public int ParticleLevel, MudLevel;
-            public HashSet<string> SelectedSkillIds = [];
-            public HashSet<string> SelectedSpectreIds = [];
+            public int ParticleLevel, MudLevel;   // 0 = 关闭
+            public HashSet<string> SelectedSkillIds = [], SelectedSpectreIds = [];
             public Action<int, string> Progress;   // (百分比, 当前文件) 用于写入反馈遮罩
         }
 
-        /// <summary>根据目标状态生成写回文件列表。每一项都从纯净内容重建，避免档位累乘。</summary>
-        public static void BuildPlan(GameSession session, PatchStore store, BuildOptions opt,
-            List<FileWrite> writes, List<ApplyItemVmLike> items)
+        /// <summary>某一文件的最终目标内容；同一文件可能被多个功能命中，合并展示。</summary>
+        sealed class Target
         {
-            int step = 0, total = 6;
-            void Prog(string msg) => opt.Progress?.Invoke(Math.Min(98, step * 100 / total), msg);
-
-            if (opt.Corpse) { step++; Prog("生成尸体隐藏补丁…"); BuildCorpse(session, store, writes, items); }
-            if (opt.ParticleLevel > 0) { step++; Prog("扫描粒子文件…"); BuildParticle(session, store, opt.ParticleLevel, writes, items, opt.Progress); }
-            if (opt.MudLevel > 0) { step++; Prog("生成泥人补丁…"); BuildMud(session, store, opt.MudLevel, writes, items, opt.Progress); }
-            if (opt.SkillBlock) { step++; Prog("生成技能屏蔽补丁…"); BuildSkillBlock(session, store, opt, writes, items, opt.Progress); }
-            if (opt.SpectreBlock) { step++; Prog("生成灵体技能去除补丁…"); BuildSpectreBlock(session, store, opt, writes, items, opt.Progress); }
-            opt.Progress?.Invoke(99, "准备完成");
+            public string Path = "";
+            public byte[] Bytes = [];
+            public HashSet<string> FeatureIds = new(StringComparer.OrdinalIgnoreCase);
+            public List<string> Names = [];
+            public List<string> Summaries = [];
         }
-
-        /// <summary>写回是否已把某功能置为关闭（需要用纯净内容还原）。由 MainWindow 判断 previously applied。</summary>
-        public static void BuildRestore(GameSession session, PatchStore store, string[] patterns,
-            string name, List<FileWrite> writes, List<ApplyItemVmLike> items)
-        {
-            var existing = MainWindowRestore(session, store, patterns, name, writes);
-            if (existing > 0)
-                items.Add(new ApplyItemVmLike { Tag = name, File = $"{name} 匹配文件（{existing} 个）", Summary = "还原为纯净内容" });
-        }
-
-        // 由 MainWindow 注入的还原实现（避免 Core 依赖 WPF 的 ApplyItemVm）
-        static Func<GameSession, PatchStore, string[], string, List<FileWrite>, int> _restoreImpl;
-        public static void SetRestoreImpl(Func<GameSession, PatchStore, string[], string, List<FileWrite>, int> impl) => _restoreImpl = impl;
-        static int MainWindowRestore(GameSession s, PatchStore p, string[] pat, string name, List<FileWrite> w)
-            => _restoreImpl?.Invoke(s, p, pat, name, w) ?? 0;
 
         /// <summary>轻量预览项（Core 层不依赖 WPF）。MainWindow 会转成 ApplyItemVm。</summary>
         public sealed class ApplyItemVmLike
@@ -205,37 +187,136 @@ namespace RedBeastTool.Core
             return session.ExtractPristine(path) ?? session.ExtractFile(path, useCache: true);
         }
 
-        static void AddWrite(List<FileWrite> writes, GameSession session, string path, byte[] result,
-            string featureId, string featureName, string summary)
+        static bool IsPerfManaged(string p)
         {
-            byte[] current;
-            try { current = session.ExtractFile(path, useCache: true); }
-            catch { return; }
-            if (current.SequenceEqual(result)) return;   // 已是目标状态，不写
-            writes.Add(new FileWrite
-            {
-                Path = path, NewBytes = result, OldBytes = current,
-                FeatureId = featureId, FeatureName = featureName, Summary = summary,
-            });
+            p = p.ToLowerInvariant();
+            return p == MonsterOt
+                || Regex.IsMatch(p, PetPath)
+                || Regex.IsMatch(p, BloomPath)
+                || Regex.IsMatch(p, EnvAoPath)
+                || Regex.IsMatch(p, SpellAoPath)
+                || Regex.IsMatch(p, DdsPath);
         }
 
-        // —— 尸体 —— 
-        static void BuildCorpse(GameSession session, PatchStore store, List<FileWrite> writes, List<ApplyItemVmLike> items)
+        /// <summary>
+        /// 根据目标状态生成全部性能补丁的写回文件。每一项都从纯净内容重建，
+        /// 因此反复开关/切档不会累乘，撤销时也能干净还原。
+        /// </summary>
+        public static void BuildPlan(GameSession session, PatchStore store, BuildOptions opt,
+            List<FileWrite> writes, List<ApplyItemVmLike> items)
         {
-            try
+            var targets = new Dictionary<string, Target>(StringComparer.OrdinalIgnoreCase);
+            var local = new List<FileWrite>();
+
+            void Put(string path, byte[] data, string fid, string fname, string summary)
             {
-                var old = Base(session, store, MonsterOt);
-                var (text, utf16, bom) = Patches.DecodeAuto(old);
-                if (text.Contains(CorpseOnRevive) && text.Contains(CorpseOnDeath)) return;  // 已是目标状态
-                var sb = new StringBuilder(text);
-                // 在 Life 块开头插入 on_death/on_spawned_dead；在 Actor 块开头插入 on_start_Revive
-                InsertIntoBlock(sb, "Life", CorpseOnDeath + "\n" + CorpseOnSpawnedDead);
-                InsertIntoBlock(sb, "Actor", CorpseOnRevive);
-                var result = Patches.EncodeText(sb.ToString(), utf16, bom);
-                AddWrite(writes, session, MonsterOt, result, IdCorpse, "去除怪物尸体", "尸体死亡后隐藏渲染，复活时恢复（不影响召唤）");
-                items.Add(new ApplyItemVmLike { Tag = "去除怪物尸体", File = "metadata/monsters/monster.ot", Summary = "隐藏尸体渲染，保留复活恢复" });
+                string key = path.ToLowerInvariant();
+                if (targets.TryGetValue(key, out var t))
+                {
+                    t.Bytes = data;
+                    t.FeatureIds.Add(fid);
+                    if (!t.Names.Contains(fname)) t.Names.Add(fname);
+                    t.Summaries.Add(summary);
+                }
+                else targets[key] = new Target
+                {
+                    Path = path, Bytes = data,
+                    FeatureIds = [fid], Names = [fname], Summaries = [summary],
+                };
             }
-            catch (Exception ex) { Log.Error("尸体补丁生成失败", ex); }
+            // 读取累积目标（同一文件后一个功能在前一个基础上改），没有则回退到纯净内容
+            byte[] Cur(string path)
+                => targets.TryGetValue(path.ToLowerInvariant(), out var t) ? t.Bytes : Base(session, store, path);
+
+            int step = 0, total = 6;
+            void Prog(string msg) => opt.Progress?.Invoke(Math.Min(95, ++step * 100 / total), msg);
+
+            // 只有「开启」的功能才正向重建；关闭/降档的文件交给后面的纯净存档还原扫描处理，
+            // 避免为了关掉一个功能又去全盘扫描粒子/贴图。
+            if (opt.Corpse)
+            {
+                Prog("生成尸体隐藏补丁…");
+                BuildCorpse(session, store, opt.Corpse, Put, Cur);
+            }
+
+            if (opt.ParticleLevel > 0)
+            {
+                Prog("扫描粒子文件…");
+                BuildParticle(session, store, opt.ParticleLevel, Put, Cur, opt.Progress);
+            }
+
+            if (opt.MudLevel > 0)
+            {
+                Prog("生成泥人补丁…");
+                BuildMud(session, store, opt.MudLevel, Put, Cur, opt.Progress);
+            }
+
+            if (opt.SkillBlock)
+            {
+                Prog("生成技能屏蔽补丁…");
+                BuildByMap(session, store, opt, IdSkillBlock, "技能屏蔽", opt.SelectedSkillIds,
+                    ["ParticleEffects", "SkinMesh"], Put, Cur);
+            }
+
+            if (opt.SpectreBlock)
+            {
+                Prog("生成灵体技能去除补丁…");
+                BuildByMap(session, store, opt, IdSpectre, "怪物灵体技能去除", opt.SelectedSpectreIds,
+                    ["ParticleEffects", "SoundEvents"], Put, Cur);
+            }
+
+            opt.Progress?.Invoke(96, "比对客户端现状…");
+
+            // 曾打过补丁、但这次目标里不再需要的文件 → 还原为纯净内容
+            var pristinePaths = store.Files.Keys.ToList();
+            int restored = 0, done = 0;
+            foreach (var path in pristinePaths)
+            {
+                done++;
+                if (done % 500 == 0)
+                    opt.Progress?.Invoke(Math.Min(97, 96 + done / Math.Max(1, pristinePaths.Count)), "比对 " + done + "/" + pristinePaths.Count);
+                if (!IsPerfManaged(path) || targets.ContainsKey(path)) continue;
+                if (!store.TryGetPristine(path, out var pristine)) continue;
+                byte[] current;
+                try { current = session.ExtractFile(path, useCache: true); } catch { continue; }
+                if (current.Length == pristine.Length && current.SequenceEqual(pristine)) continue;
+                targets[path.ToLowerInvariant()] = new Target
+                {
+                    Path = path, Bytes = pristine,
+                    FeatureIds = [IdRestore], Names = ["还原为纯净内容"], Summaries = ["撤销该补丁"],
+                };
+                restored++;
+            }
+
+            // 统一发出写回：现状 == 目标则不写
+            foreach (var kv in targets)
+            {
+                var t = kv.Value;
+                byte[] current;
+                try { current = session.ExtractFile(t.Path, useCache: true); } catch { continue; }
+                if (current.Length == t.Bytes.Length && current.SequenceEqual(t.Bytes)) continue;
+                bool pureRestore = t.FeatureIds.Count == 1 && t.FeatureIds.Contains(IdRestore);
+                local.Add(new FileWrite
+                {
+                    Path = t.Path, NewBytes = t.Bytes, OldBytes = current,
+                    FeatureId = pureRestore ? IdRestore : string.Join("+", t.FeatureIds.Where(x => x != IdRestore)),
+                    FeatureName = string.Join(" / ", t.Names.Distinct()),
+                    Summary = string.Join("；", t.Summaries.Distinct()),
+                    IsRestore = pureRestore,
+                });
+            }
+
+            opt.Progress?.Invoke(99, "准备完成");
+            writes.AddRange(local);
+
+            // 预览项：按功能名聚合
+            foreach (var g in local.GroupBy(w => w.FeatureName).OrderBy(g => g.Key))
+                items.Add(new ApplyItemVmLike
+                {
+                    Tag = g.Key.Split(" / ")[0],
+                    File = g.Count() == 1 ? Path.GetFileName(g.First().Path) : $"{g.Count()} 个文件",
+                    Summary = g.First().Summary,
+                });
         }
 
         static void InsertIntoBlock(StringBuilder sb, string blockName, string line)
@@ -249,68 +330,80 @@ namespace RedBeastTool.Core
             sb.Insert(open + 1, "\n" + indent + line);
         }
 
+        // —— 尸体 —— 
+        static void BuildCorpse(GameSession session, PatchStore store, bool on,
+            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur)
+        {
+            try
+            {
+                var (text, utf16, bom) = Patches.DecodeAuto(cur(MonsterOt));
+                string result = text;
+                if (on && !(text.Contains(CorpseOnRevive) && text.Contains(CorpseOnDeath)))
+                {
+                    var sb = new StringBuilder(text);
+                    InsertIntoBlock(sb, "Life", CorpseOnDeath + "\n" + CorpseOnSpawnedDead);
+                    InsertIntoBlock(sb, "Actor", CorpseOnRevive);
+                    result = sb.ToString();
+                }
+                put(MonsterOt, Patches.EncodeText(result, utf16, bom), IdCorpse, "去除怪物尸体",
+                    on ? "隐藏尸体渲染，保留复活恢复" : "恢复尸体渲染");
+            }
+            catch (Exception ex) { Log.Error("尸体补丁生成失败", ex); }
+        }
+
         // —— 粒子数量：把 particles_per_second 数值封顶 —— 
         static void BuildParticle(GameSession session, PatchStore store, int level,
-            List<FileWrite> writes, List<ApplyItemVmLike> items, Action<int, string> progress)
+            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur,
+            Action<int, string> progress)
         {
-            int cap = level == 1 ? ParticleCapLight : level == 2 ? ParticleCapHeavy : ParticleCapAll;
-            string capStr = cap.ToString();
+            int cap = level == 1 ? ParticleCapLight : level == 2 ? ParticleCapHeavy : level == 3 ? ParticleCapAll : -1;
             var files = session.FindFiles(PetPath);
-            int changed = 0, done = 0;
+            int done = 0;
             foreach (var path in files)
             {
                 done++;
                 if (done % 200 == 0) progress?.Invoke(Math.Min(95, done * 90 / Math.Max(1, files.Count)), "粒子 " + done + "/" + files.Count);
                 try
                 {
-                    var old = Base(session, store, path);
-                    var (text, utf16, bom) = Patches.DecodeAuto(old);
-                    var newText = ParticlesPerSecondRx.Replace(text, m =>
+                    var (text, utf16, bom) = Patches.DecodeAuto(cur(path));
+                    string result = text;
+                    if (cap >= 0)
                     {
-                        if (!double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out var v)) return m.Value;
-                        if (v <= cap) return m.Value;
-                        return m.Value.Substring(0, m.Groups[1].Index - m.Index) + capStr;
-                    });
-                    if (newText == text) continue;
-                    AddWrite(writes, session, path, Patches.EncodeText(newText, utf16, bom),
-                        IdParticle, "粒子效果数量", $"particles_per_second 封顶 {cap}");
-                    changed++;
+                        result = ParticlesPerSecondRx.Replace(text, m =>
+                        {
+                            if (!double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture, out var v)) return m.Value;
+                            if (v <= cap) return m.Value;
+                            return m.Value.Substring(0, m.Groups[1].Index - m.Index) + cap;
+                        });
+                    }
+                    put(path, Patches.EncodeText(result, utf16, bom), IdParticle, "粒子效果数量",
+                        cap >= 0 ? $"particles_per_second 封顶 {cap}" : "恢复原版粒子数量");
                 }
                 catch (Exception ex) { Log.Warn("粒子文件跳过 " + path + "：" + ex.Message); }
             }
-            items.Add(new ApplyItemVmLike
-            {
-                Tag = "粒子效果数量",
-                File = changed > 0 ? $"粒子文件（{changed} 个）" : "粒子文件",
-                Summary = changed > 0 ? $"{changed} 个文件 · 封顶 {cap}" : "已符合目标状态或文件未找到",
-            });
         }
 
         // —— 泥人（方案一递进）—— 
         static void BuildMud(GameSession session, PatchStore store, int level,
-            List<FileWrite> writes, List<ApplyItemVmLike> items, Action<int, string> progress)
+            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur,
+            Action<int, string> progress)
         {
-            int changedBloom = 0, changedAo = 0, changedDds = 0;
             // 1. 关 Bloom（低级起）
             foreach (var path in session.FindFiles(BloomPath))
             {
                 try
                 {
-                    var old = Base(session, store, path);
-                    var (text, utf16, bom) = Patches.DecodeAuto(old);
-                    if (Regex.IsMatch(text, @"return\s+0\.0f\s*;")) continue;
-                    var (t2, n) = Patches.ApplyEdits(text,
-                        [new TextEdit { Target = @"(?s)^.*$", Replacement = "return 0.0f;\n" }]);
-                    if (n == 0) continue;
-                    AddWrite(writes, session, path, Patches.EncodeText(t2, utf16, bom), IdMud, "泥人补丁", "关闭 Bloom 泛光");
-                    changedBloom++;
+                    var (text, utf16, bom) = Patches.DecodeAuto(cur(path));
+                    string result = level >= MudLow ? "return 0.0f;\n" : text;
+                    put(path, Patches.EncodeText(result, utf16, bom), IdMud, "泥人补丁",
+                        level >= MudLow ? "关闭 Bloom 泛光" : "恢复 Bloom 泛光");
                 }
                 catch (Exception ex) { Log.Warn("Bloom 跳过 " + path + "：" + ex.Message); }
             }
-            // 2. 清环境粒子的 ParticleEffects（低级起）
-            changedAo += ClearBlocks(session, store, EnvAoPath, ["ParticleEffects"],
-                IdMud, "泥人补丁", "清理环境粒子特效", progress, "环境特效", writes);
+            // 2. 环境粒子的 ParticleEffects（低级起）
+            ClearBlocks(session, store, EnvAoPath, level >= MudLow ? ["ParticleEffects"] : [],
+                IdMud, "泥人补丁", "清理环境粒子特效", progress, "环境特效", put, cur);
             // 3. 中级起：贴图占位（64x64 dds）
             if (level >= MudMedium)
             {
@@ -325,80 +418,52 @@ namespace RedBeastTool.Core
                     {
                         done++;
                         if (done % 500 == 0) progress?.Invoke(Math.Min(95, done * 90 / Math.Max(1, ddsFiles.Count)), "贴图 " + done + "/" + ddsFiles.Count);
-                        try
-                        {
-                            var old = Base(session, store, path);
-                            if (old.SequenceEqual(ph)) continue;
-                            AddWrite(writes, session, path, ph, IdMud, "泥人补丁", "贴图替换为 64×64 占位图");
-                            changedDds++;
-                        }
+                        try { put(path, ph, IdMud, "泥人补丁", "贴图替换为 64×64 占位图"); }
                         catch { }
                     }
                 }
                 else Log.Warn("泥人贴图占位文件缺失，跳过贴图处理：" + placeholderPath);
             }
-            // 4. 高级起：清技能粒子的 ParticleEffects + SoundEvents
+            // 4. 高级起：技能粒子的 ParticleEffects + SoundEvents
             if (level >= MudHigh)
-                changedAo += ClearBlocks(session, store, SpellAoPath, ["ParticleEffects", "SoundEvents"],
-                    IdMud, "泥人补丁", "清理技能粒子与音效", progress, "技能特效", writes);
-
-            string lv = level == 1 ? "低级" : level == 2 ? "中级" : "高级";
-            items.Add(new ApplyItemVmLike
-            {
-                Tag = "泥人补丁",
-                File = $"Bloom {changedBloom} · 贴图 {changedDds} · 特效 {changedAo}",
-                Summary = $"{lv}：关Bloom + 环境粒子" + (level >= 2 ? " + 贴图占位" : "") + (level >= 3 ? " + 技能粒子音效" : ""),
-            });
+                ClearBlocks(session, store, SpellAoPath, ["ParticleEffects", "SoundEvents"],
+                    IdMud, "泥人补丁", "清理技能粒子与音效", progress, "技能特效", put, cur);
         }
 
-        static int ClearBlocks(GameSession session, PatchStore store, string pattern, string[] blocks,
+        static void ClearBlocks(GameSession session, PatchStore store, string pattern, string[] blocks,
             string featureId, string featureName, string desc, Action<int, string> progress, string label,
-            List<FileWrite> writes)
+            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur)
         {
             var files = session.FindFiles(pattern);
-            int changed = 0, done = 0;
+            int done = 0;
             foreach (var path in files)
             {
                 done++;
                 if (done % 300 == 0) progress?.Invoke(Math.Min(95, done * 90 / Math.Max(1, files.Count)), label + " " + done + "/" + files.Count);
                 try
                 {
-                    var old = Base(session, store, path);
-                    var (text, utf16, bom) = Patches.DecodeAuto(old);
+                    var (text, utf16, bom) = Patches.DecodeAuto(cur(path));
                     var (t2, n) = Patches.ClearBlocks(text, blocks);
-                    if (n == 0) continue;
-                    AddWrite(writes, session, path, Patches.EncodeText(t2, utf16, bom), featureId, featureName, desc);
-                    changed++;
+                    if (n == 0 && blocks.Length > 0) continue;
+                    put(path, Patches.EncodeText(t2, utf16, bom), featureId, featureName, desc);
                 }
                 catch (Exception ex) { Log.Warn(label + "跳过 " + path + "：" + ex.Message); }
             }
-            return changed;
         }
 
         // —— 技能屏蔽 / 灵体去除 —— 
-        static void BuildSkillBlock(GameSession session, PatchStore store, BuildOptions opt,
-            List<FileWrite> writes, List<ApplyItemVmLike> items, Action<int, string> progress)
-            => BuildByMap(session, store, opt, "skillblock", "技能屏蔽", opt.SelectedSkillIds,
-                ["ParticleEffects", "SkinMesh"], writes, items, progress);
-
-        static void BuildSpectreBlock(GameSession session, PatchStore store, BuildOptions opt,
-            List<FileWrite> writes, List<ApplyItemVmLike> items, Action<int, string> progress)
-            => BuildByMap(session, store, opt, "spectre", "怪物灵体技能去除", opt.SelectedSpectreIds,
-                ["ParticleEffects", "SoundEvents"], writes, items, progress);
-
         static void BuildByMap(GameSession session, PatchStore store, BuildOptions opt,
             string featureId, string featureName, HashSet<string> selected, string[] blocks,
-            List<FileWrite> writes, List<ApplyItemVmLike> items, Action<int, string> progress)
+            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur)
         {
             var map = LoadSkillMap(AppDomain.CurrentDomain.BaseDirectory, out _);
             var chosen = map.AllItems.Where(i => selected.Contains(i.Id)).ToList();
-            int changed = 0, skipped = 0, done = 0;
             var bossPrefixes = opt.BossProtect ? map.BossProtection : [];
+            int skipped = 0, done = 0;
             foreach (var item in chosen)
             {
                 done++;
-                progress?.Invoke(Math.Min(95, done * 100 / Math.Max(1, chosen.Count)), featureName + " " + done + "/" + chosen.Count);
-                // 路径存在性校验：找不到就跳过并记日志，不静默失败
+                opt.Progress?.Invoke(Math.Min(95, done * 100 / Math.Max(1, chosen.Count)), featureName + " " + done + "/" + chosen.Count);
                 var files = session.FindFiles(Regex.Escape(item.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$");
                 if (files.Count == 0)
                 {
@@ -408,28 +473,20 @@ namespace RedBeastTool.Core
                 }
                 foreach (var path in files)
                 {
-                    // Boss 保护：命中白名单前缀则跳过（保留 Boss 抬手提示）
                     string low = path.ToLowerInvariant();
-                    if (bossPrefixes.Any(bp => low.StartsWith(bp))) continue;
+                    if (bossPrefixes.Any(bp => low.StartsWith(bp))) continue;   // Boss 关键提示白名单
                     try
                     {
-                        var old = Base(session, store, path);
-                        var (text, utf16, bom) = Patches.DecodeAuto(old);
+                        var (text, utf16, bom) = Patches.DecodeAuto(cur(path));
                         var (t2, n) = Patches.ClearBlocks(text, blocks);
                         if (n == 0) continue;
-                        AddWrite(writes, session, path, Patches.EncodeText(t2, utf16, bom),
-                            featureId, featureName, $"清除 {item.Cn} 的 {string.Join("/", blocks)}");
-                        changed++;
+                        put(path, Patches.EncodeText(t2, utf16, bom), featureId, featureName,
+                            $"清除 {item.Cn} 的 {string.Join("/", blocks)}");
                     }
                     catch (Exception ex) { Log.Warn(featureName + "跳过 " + path + "：" + ex.Message); }
                 }
             }
-            items.Add(new ApplyItemVmLike
-            {
-                Tag = featureName,
-                File = changed > 0 ? $"{changed} 个文件" : "无匹配文件",
-                Summary = $"已选 {chosen.Count} 项 · 改动 {changed} 个文件" + (skipped > 0 ? $" · {skipped} 项路径未命中已跳过" : ""),
-            });
+            if (skipped > 0) Log.Warn(featureName + " · " + skipped + " 项路径未命中，已跳过");
         }
     }
 }

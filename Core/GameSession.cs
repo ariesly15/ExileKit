@@ -586,12 +586,16 @@ namespace RedBeastTool.Core
         public bool PathsAvailable => Index.HasPaths;
 
         /// <summary>备份目录下的原版文件清单（相对路径，/ 分隔）。</summary>
+        /// <summary>本软件写入备份目录的补丁状态清单文件名（不是原版备份，还原时不参与覆盖）。</summary>
+        public const string ExileKitManifestFileName = "exilekit_manifest.json";
+
         public static List<string> ListBackupFiles(string gameDir)
         {
             string root = Path.Combine(gameDir, "__POE_Tools_Backup");
             if (!Directory.Exists(root)) return [];
             return Directory.GetFiles(root, "*", SearchOption.AllDirectories)
-                .Where(f => Path.GetFileName(f) != BackupManifest.FileName)
+                .Where(f => Path.GetFileName(f) != BackupManifest.FileName
+                         && Path.GetFileName(f) != ExileKitManifestFileName)
                 .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
                 .OrderBy(x => x, StringComparer.Ordinal)
                 .ToList();

@@ -131,6 +131,21 @@ namespace RedBeastTool.Wpf
         public string Summary { get; init; } = "";
     }
 
+    /// <summary>技能配置弹窗里的可勾选条目。</summary>
+    public class SkillItemVm : INotifyPropertyChanged
+    {
+        public string Id = "", Cn = "", En = "", PathPrefix = "";
+        public bool Verified;
+        bool _checked;
+        public bool Checked
+        {
+            get => _checked;
+            set { if (_checked == value) return; _checked = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Checked))); }
+        }
+        public string PathHint => Verified ? "✓ " + PathPrefix : "? " + PathPrefix + "（路径待核对，写入时会跳过）";
+        public event PropertyChangedEventHandler PropertyChanged;
+    }
+
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
         /// <summary>顶部价格输入框 / 应用按钮 / 行情刷新按钮是否可用（有数据且非加载中）。</summary>
@@ -229,6 +244,36 @@ namespace RedBeastTool.Wpf
         bool _updatingFog;
         bool _updatingColor;   // 颜色芯片回显中（不触发保存/待应用重算）
         bool _planBusy;   // 正在后台构建改动预览（防重入，避免按钮闪隐）
+
+        // ---------- 性能补丁（五项）状态 ----------
+        bool _uiNoCorpse, _uiSkillBlock, _uiSpectre, _uiBossProtect = true;
+        int _uiParticleLevel, _uiMudLevel;   // 0=关闭; 粒子1/2/3, 泥人1/2/3
+        PerformancePatches.SkillMap _skillMap;
+        readonly HashSet<string> _selectedSkills = new(), _selectedSpectres = new();
+        HashSet<string> _autoSelectedSkills = new(), _autoSelectedSpectres = new(); // 满足选中条件但无写入的项，写回后自动取消勾选
+        string _configuringGroup = "";   // 当前弹窗对应分组 id
+        List<SkillItemVm> _configItems = new();
+
+        // manifest 回显：上次本软件写回的性能补丁状态（只读备份目录里的 exilekit_manifest.json）
+        bool _manNoCorpse, _manSkillBlock, _manSpectre, _manBossProtect = true;
+        int _manParticleLevel, _manMudLevel;
+        string _manIndexHash = "";
+        HashSet<string> _manSkills = new(), _manSpectres = new();
+        string ManifestPath => _session == null ? null : Path.Combine(_session.BackupRoot, GameSession.ExileKitManifestFileName);
+
+        /// <summary>整体还原后清除补丁清单：客户端已回到最初状态，下次启动不该再显示待应用。</summary>
+        void ClearManifest()
+        {
+            string mp = ManifestPath;
+            if (mp == null) return;
+            try { if (File.Exists(mp)) File.Delete(mp); } catch (Exception ex) { Log.Warn("清除补丁清单失败：" + ex.Message); }
+            _manNoCorpse = _manSkillBlock = _manSpectre = false;
+            _manBossProtect = true;
+            _manParticleLevel = _manMudLevel = 0;
+            _manIndexHash = "";
+            _manSkills = new HashSet<string>();
+            _manSpectres = new HashSet<string>();
+        }
 
         // ---------- 释放魔物（模拟鼠标：悬停魔物 → 点 X → 点弹窗「确定」，循环） ----------
         bool _releaseRunning;
@@ -376,6 +421,15 @@ namespace RedBeastTool.Wpf
                         case "showfirstborn": BeastVm.ShowFirstBorn = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "shownameen": BeastVm.ShowNameEn = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
                         case "showuse": BeastVm.ShowUse = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
+                        // 性能补丁开关与档位
+                        case "nocorpse": _uiNoCorpse = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                        case "particlelevel" when int.TryParse(val, out var pl) && pl >= 0 && pl <= 3: _uiParticleLevel = pl; break;
+                        case "mudlevel" when int.TryParse(val, out var ml) && ml >= 0 && ml <= 3: _uiMudLevel = ml; break;
+                        case "skillblock": _uiSkillBlock = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                        case "spectreblock": _uiSpectre = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                        case "bossprotect": _uiBossProtect = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
+                        case "selectedskills": foreach (var id in val.Split(',', StringSplitOptions.RemoveEmptyEntries)) _selectedSkills.Add(id.Trim()); break;
+                        case "selectedspectres": foreach (var id in val.Split(',', StringSplitOptions.RemoveEmptyEntries)) _selectedSpectres.Add(id.Trim()); break;
                     }
                 }
                 RefreshHotkeys();
@@ -408,6 +462,268 @@ namespace RedBeastTool.Wpf
             }
             UpdateSessState();
             ApplyDisplayPrefsToUi();
+            ApplyPerfUi();
+        }
+
+        /// <summary>把五项性能补丁的配置回显到卡片（开关控制档位行显隐）。</summary>
+        void ApplyPerfUi()
+        {
+            if (TglNoCorpse != null) TglNoCorpse.IsChecked = _uiNoCorpse;
+            if (TglParticle != null) TglParticle.IsChecked = _uiParticleLevel > 0;
+            if (TglMud != null) TglMud.IsChecked = _uiMudLevel > 0;
+            if (TglSkillBlock != null) TglSkillBlock.IsChecked = _uiSkillBlock;
+            if (TglSpectreBlock != null) TglSpectreBlock.IsChecked = _uiSpectre;
+            if (BossProtectCheck != null) BossProtectCheck.IsChecked = _uiBossProtect;
+            _loadingPerf = true;
+            foreach (var rb in new[] { ChipParticleLight, ChipParticleHeavy, ChipParticleAll })
+                rb.IsChecked = int.TryParse(rb.Tag as string, out var pv) && pv == _uiParticleLevel;
+            foreach (var rb in new[] { ChipMudLow, ChipMudMedium, ChipMudHigh })
+                rb.IsChecked = int.TryParse(rb.Tag as string, out var mv) && mv == _uiMudLevel;
+            _loadingPerf = false;
+            UpdateParticleRow();
+            UpdateMudRow();
+            UpdateSkillCounts();
+        }
+
+        // ---------- 性能补丁事件 ----------
+        void MarkPerfChanged()
+        {
+            if (_loadingPerf) return;
+            SaveConfig();
+            QueuePendingRefresh();
+        }
+
+        private void TglParticle_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            _uiParticleLevel = TglParticle.IsChecked == true ? (ChipParticleLight.IsChecked == true ? 1 : ChipParticleHeavy.IsChecked == true ? 2 : 3) : 0;
+            UpdateParticleRow(); MarkPerfChanged();
+        }
+
+        private void ChipParticle_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            if (int.TryParse((sender as RadioButton)?.Tag as string, out var v)) _uiParticleLevel = v;
+            _uiParticleLevel = Math.Max(1, _uiParticleLevel);
+            MarkPerfChanged();
+        }
+
+        private void TglMud_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            _uiMudLevel = TglMud.IsChecked == true ? (ChipMudLow.IsChecked == true ? 1 : ChipMudMedium.IsChecked == true ? 2 : 3) : 0;
+            UpdateMudRow(); MarkPerfChanged();
+        }
+
+        private void ChipMud_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            if (int.TryParse((sender as RadioButton)?.Tag as string, out var v)) _uiMudLevel = v;
+            _uiMudLevel = Math.Max(1, _uiMudLevel);
+            MarkPerfChanged();
+        }
+
+        private void TglNoCorpse_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            _uiNoCorpse = TglNoCorpse.IsChecked == true; MarkPerfChanged();
+        }
+        private void TglSkillBlock_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            _uiSkillBlock = TglSkillBlock.IsChecked == true; MarkPerfChanged();
+        }
+        private void TglSpectreBlock_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingPerf) return;
+            _uiSpectre = TglSpectreBlock.IsChecked == true; MarkPerfChanged();
+        }
+
+        bool _loadingPerf;
+
+        // ---------- 技能配置弹窗 ----------
+        HashSet<string> SelectedSet => _configuringGroup == "spectres" ? _selectedSpectres : _selectedSkills;
+
+        void OpenSkillConfig(string groupId)
+        {
+            _configuringGroup = groupId;
+            if (_skillMap == null)
+            {
+                _skillMap = PerformancePatches.LoadSkillMap(_exeDir, out var warns);
+                foreach (var w in warns) Log.Warn("技能表：" + w);
+            }
+            var group = _skillMap.Group(groupId);
+            SkillConfigTitle.Text = group?.Name ?? "技能配置";
+            SkillSearchBox.Text = "";
+            var set = SelectedSet;
+            _configItems = (group?.Items ?? []).Select(i => new SkillItemVm
+            {
+                Id = i.Id, Cn = i.Cn, En = i.En, PathPrefix = i.PathPrefix, Verified = i.Verified,
+                Checked = set.Contains(i.Id),
+            }).ToList();
+            // Boss 保护只对「技能屏蔽」有意义（灵体去除不涉及 Boss 抬手提示），勾选框与说明一起显隐
+            var bossVis = groupId == "skills" ? Visibility.Visible : Visibility.Collapsed;
+            BossProtectCheck.Visibility = bossVis;
+            BossProtectHint.Visibility = bossVis;
+            BossProtectCheck.IsChecked = _uiBossProtect;
+            RefreshSkillList();
+            SkillConfigOverlay.Visibility = Visibility.Visible;
+        }
+
+        void RefreshSkillList()
+        {
+            string q = SkillSearchBox.Text.Trim().ToLowerInvariant();
+            var shown = string.IsNullOrEmpty(q)
+                ? _configItems
+                : _configItems.Where(i => i.Cn.ToLowerInvariant().Contains(q) || i.En.ToLowerInvariant().Contains(q)).ToList();
+            SkillItemList.ItemsSource = shown;
+            SkillCountInfo.Text = $"已选 {_configItems.Count(i => i.Checked)} · 显示 {shown.Count}";
+        }
+
+        private void BtnSkillConfig_Click(object sender, RoutedEventArgs e) => OpenSkillConfig("skills");
+        private void BtnSpectreConfig_Click(object sender, RoutedEventArgs e) => OpenSkillConfig("spectres");
+        private void SkillSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshSkillList();
+        private void SkillClearSearch_Click(object sender, RoutedEventArgs e) => SkillSearchBox.Text = "";
+
+        private void SkillItemCheck_Click(object sender, RoutedEventArgs e)
+        {
+            SkillCountInfo.Text = $"已选 {_configItems.Count(i => i.Checked)} · 显示 {(SkillItemList.ItemsSource as System.Collections.ICollection)?.Count ?? 0}";
+        }
+
+        private void SkillSelectAll_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var i in SkillItemList.ItemsSource as IEnumerable<SkillItemVm> ?? []) i.Checked = true;
+            RefreshSkillList();
+        }
+
+        private void SkillSelectNone_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var i in SkillItemList.ItemsSource as IEnumerable<SkillItemVm> ?? []) i.Checked = false;
+            RefreshSkillList();
+        }
+
+        private void SkillConfigCancel_Click(object sender, RoutedEventArgs e)
+            => SkillConfigOverlay.Visibility = Visibility.Collapsed;
+
+        private void SkillConfigOverlay_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape) { SkillConfigOverlay.Visibility = Visibility.Collapsed; e.Handled = true; }
+        }
+
+        private void SkillConfigOk_Click(object sender, RoutedEventArgs e)
+        {
+            var set = SelectedSet;
+            set.Clear();
+            foreach (var i in _configItems.Where(i => i.Checked)) set.Add(i.Id);
+            _uiBossProtect = BossProtectCheck.IsChecked == true;
+            SkillConfigOverlay.Visibility = Visibility.Collapsed;
+            UpdateSkillCounts();
+            MarkPerfChanged();
+        }
+
+        // ---------- 补丁清单 manifest（备份目录，启动秒读，不扫描客户端） ----------
+
+        /// <summary>读取备份目录里的 exilekit_manifest.json，回显本软件上次写回了什么。
+        /// 只读本软件自己写的记录，不猜别的工具改动，避免误报。</summary>
+        void LoadManifest()
+        {
+            _manNoCorpse = _manSkillBlock = _manSpectre = false;
+            _manBossProtect = true;
+            _manParticleLevel = _manMudLevel = 0;
+            _manSkills = new HashSet<string>(); _manSpectres = new HashSet<string>();
+            _manIndexHash = "";
+            string mp = ManifestPath;
+            if (mp == null || !File.Exists(mp)) return;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(mp));
+                var r = doc.RootElement;
+                if (r.TryGetProperty("indexHash", out var h)) _manIndexHash = h.GetString() ?? "";
+                if (r.TryGetProperty("features", out var fs))
+                {
+                    foreach (var f in fs.EnumerateObject())
+                    {
+                        string k = f.Name.ToLowerInvariant();
+                        switch (k)
+                        {
+                            case "nocorpse": _manNoCorpse = f.Value.ValueKind == JsonValueKind.True; break;
+                            case "particlelevel": _manParticleLevel = f.Value.ValueKind == JsonValueKind.Number ? f.Value.GetInt32() : 0; break;
+                            case "mudlevel": _manMudLevel = f.Value.ValueKind == JsonValueKind.Number ? f.Value.GetInt32() : 0; break;
+                            case "skillblock": _manSkillBlock = f.Value.ValueKind == JsonValueKind.True; break;
+                            case "spectreblock": _manSpectre = f.Value.ValueKind == JsonValueKind.True; break;
+                            case "bossprotect": _manBossProtect = f.Value.ValueKind != JsonValueKind.False; break;
+                            case "selectedskills": foreach (var x in f.Value.EnumerateArray()) _manSkills.Add(x.GetString()); break;
+                            case "selectedspectres": foreach (var x in f.Value.EnumerateArray()) _manSpectres.Add(x.GetString()); break;
+                        }
+                    }
+                }
+                Log.Info($"补丁清单已读 · 尸体={_manNoCorpse} 粒子={_manParticleLevel} 泥人={_manMudLevel} 技能={_manSkillBlock} 灵体={_manSpectre}");
+                try
+                {
+                    if (!string.IsNullOrEmpty(_manIndexHash) && _session.PathsAvailable &&
+                        !string.Equals(_manIndexHash, _session.IndexFingerprint(), StringComparison.OrdinalIgnoreCase))
+                        Log.Warn("补丁清单的客户端版本指纹与当前不符（游戏可能已更新），建议重新应用。");
+                }
+                catch { }
+            }
+            catch (Exception ex) { Log.Warn("读取补丁清单失败：" + ex.Message); }
+        }
+
+        /// <summary>写回成功后写清单：只记本软件本次写回的功能状态。</summary>
+        void SaveManifest()
+        {
+            string mp = ManifestPath;
+            if (mp == null) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(mp));
+                var f = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["nocorpse"] = _uiNoCorpse,
+                    ["particlelevel"] = _uiParticleLevel,
+                    ["mudlevel"] = _uiMudLevel,
+                    ["skillblock"] = _uiSkillBlock,
+                    ["spectreblock"] = _uiSpectre,
+                    ["bossprotect"] = _uiBossProtect,
+                    ["selectedskills"] = new System.Text.Json.Nodes.JsonArray(_selectedSkills.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray()),
+                    ["selectedspectres"] = new System.Text.Json.Nodes.JsonArray(_selectedSpectres.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray()),
+                };
+                var obj = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["version"] = 1,
+                    ["writtenAt"] = DateTime.Now.ToString("o"),
+                    ["features"] = f,
+                };
+                try { obj["indexHash"] = _session.IndexFingerprint(); } catch { }
+                string tmp = mp + ".tmp";
+                File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, mp, overwrite: true);
+                _manNoCorpse = _uiNoCorpse; _manParticleLevel = _uiParticleLevel; _manMudLevel = _uiMudLevel;
+                _manSkillBlock = _uiSkillBlock; _manSpectre = _uiSpectre; _manBossProtect = _uiBossProtect;
+                _manSkills = new HashSet<string>(_selectedSkills); _manSpectres = new HashSet<string>(_selectedSpectres);
+                Log.Info("补丁清单已写入：" + mp);
+            }
+            catch (Exception ex) { Log.Warn("写入补丁清单失败：" + ex.Message); }
+        }
+
+        void UpdateParticleRow()
+        {
+            if (ParticleRow != null) ParticleRow.Height = _uiParticleLevel > 0 ? GridLength.Auto : new GridLength(0);
+        }
+        void UpdateMudRow()
+        {
+            if (MudRow != null) MudRow.Height = _uiMudLevel > 0 ? GridLength.Auto : new GridLength(0);
+        }
+        void UpdateSkillCounts()
+        {
+            if (SkillCountText != null)
+                SkillCountText.Text = _selectedSkills.Count > 0
+                    ? $"已选 {_selectedSkills.Count} 项 · 屏蔽指定技能的特效"
+                    : "屏蔽指定技能的特效，保留 Boss 提示";
+            if (SpectreCountText != null)
+                SpectreCountText.Text = _selectedSpectres.Count > 0
+                    ? $"已选 {_selectedSpectres.Count} 项 · 去除灵体技能特效"
+                    : "去除指定灵体的技能特效";
         }
 
         /// <summary>把三个显示选项回显到下拉里的开关（回显期间禁用 Changed 处理）。</summary>
@@ -454,6 +770,15 @@ namespace RedBeastTool.Wpf
                     "ShowNameEn=" + (BeastVm.ShowNameEn ? "1" : "0"),
                     "ShowUse=" + (BeastVm.ShowUse ? "1" : "0"),
                     "Poesessid=" + _cfgSessEnc,
+                    // 性能补丁
+                    "NoCorpse=" + (_uiNoCorpse ? "1" : "0"),
+                    "ParticleLevel=" + _uiParticleLevel,
+                    "MudLevel=" + _uiMudLevel,
+                    "SkillBlock=" + (_uiSkillBlock ? "1" : "0"),
+                    "SpectreBlock=" + (_uiSpectre ? "1" : "0"),
+                    "BossProtect=" + (_uiBossProtect ? "1" : "0"),
+                    "SelectedSkills=" + string.Join(",", _selectedSkills),
+                    "SelectedSpectres=" + string.Join(",", _selectedSpectres),
                 };
                 string tmp = ConfigPath + ".tmp";
                 File.WriteAllLines(tmp, lines);
@@ -567,6 +892,8 @@ namespace RedBeastTool.Wpf
                 var catalog = _catalog;   // UI 线程取值，后台只读局部副本
                 await Task.Run(() => BeastsCatalog.Attach(session.Rows, catalog));
                 _session = session;
+                // 只读备份目录里本软件上次写回的补丁清单（秒读，不扫描客户端），作为待应用比对基准
+                LoadManifest();
                 _priceSort = -1; // 默认按价格降序
                 RebuildVm();
                 sw.Stop();
@@ -851,6 +1178,40 @@ namespace RedBeastTool.Wpf
             if (busy) BusyText.Text = string.IsNullOrEmpty(msg) ? "加载中..." : msg;
             MiLoad.IsEnabled = !busy;
             MiRestore.IsEnabled = !busy;
+        }
+
+        // ---------- 写入反馈遮罩（方案 B：全窗遮罩 + 进度 + 日志）----------
+        // 后台线程只经 Dispatcher 触碰 UI，保证进度实时刷新且不跨线程。
+        void ShowWriteBusy(string msg = "准备中…")
+        {
+            WriteBusyLog.Text = "";
+            WriteBusyBar.Value = 0;
+            WriteBusyPct.Text = "0%";
+            WriteBusyMsg.Text = msg;
+            WriteBusyOverlay.Visibility = Visibility.Visible;
+        }
+
+        void HideWriteBusy() => WriteBusyOverlay.Visibility = Visibility.Collapsed;
+
+        /// <summary>补丁构建回调（可能在后台线程）：百分比 0-100 + 当前文件说明。</summary>
+        void PerfProgress(int pct, string msg)
+        {
+            void Apply()
+            {
+                int v = Math.Max(0, Math.Min(100, pct));
+                WriteBusyBar.Value = v;
+                WriteBusyPct.Text = v + "%";
+                if (!string.IsNullOrEmpty(msg))
+                {
+                    WriteBusyMsg.Text = msg;
+                    string line = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + msg;
+                    WriteBusyLog.Text = string.IsNullOrEmpty(WriteBusyLog.Text)
+                        ? line : WriteBusyLog.Text + "\n" + line;
+                    WriteBusyLogScroll.ScrollToEnd();
+                }
+            }
+            if (Dispatcher.CheckAccess()) Apply();
+            else Dispatcher.BeginInvoke(new Action(Apply));
         }
 
         // ---------- 事件 ----------
@@ -1231,8 +1592,22 @@ namespace RedBeastTool.Wpf
                     (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult)) n++;
                 if (_uiFog != _diskFog) n++;
             }
+            // 性能补丁：与目标状态不一致时各算 1 项（只读 manifest，不扫描客户端）
+            if (_uiNoCorpse != _manNoCorpse) n++;
+            if (_uiParticleLevel != _manParticleLevel) n++;
+            if (_uiMudLevel != _manMudLevel) n++;
+            if (_uiSkillBlock != _manSkillBlock || _uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)) n++;
+            if (_uiSpectre != _manSpectre || !_selectedSpectres.SetEquals(_manSpectres)) n++;
             return n;
         }
+
+        /// <summary>五项性能补丁是否有任一项与上次写回的清单不一致（需要重建写回计划）。</summary>
+        bool PerfPending()
+            => _uiNoCorpse != _manNoCorpse
+            || _uiParticleLevel != _manParticleLevel
+            || _uiMudLevel != _manMudLevel
+            || _uiSkillBlock != _manSkillBlock || _uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)
+            || _uiSpectre != _manSpectre || !_selectedSpectres.SetEquals(_manSpectres);
 
         bool _pendingRefreshQueued;
         /// <summary>合并高频勾选变化：一帧内多次改动只刷新一次（批量勾选时避免 480 次重算）。</summary>
@@ -1260,7 +1635,7 @@ namespace RedBeastTool.Wpf
         }
 
         // ---------- 写回计划与预览 ----------
-        int BuildApplyPlan()
+        int BuildApplyPlan(Action<int, string> progress = null)
         {
             _planWrites = [];
             _planItems = [];
@@ -1324,6 +1699,32 @@ namespace RedBeastTool.Wpf
                 var fog = Patches.Find(feats, Patches.IdFog);
                 if (_uiFog) PlanPatchOn(fog);
                 else PlanRestore([Patches.PatEnv, Patches.PatAffliction], "去雾");
+            }
+
+            // 性能补丁（尸体/粒子/泥人/技能/灵体）：统一从纯净内容重建目标状态。
+            // manifest 是唯一基准（不扫描客户端猜状态），因此任何一项与清单不一致就整体重建一次，
+            // 关闭/降档的文件由核心模块的纯净存档还原扫描处理。
+            if (PerfPending())
+            {
+                var opt = new PerformancePatches.BuildOptions
+                {
+                    Corpse = _uiNoCorpse,
+                    ParticleLevel = _uiParticleLevel,
+                    MudLevel = _uiMudLevel,
+                    SkillBlock = _uiSkillBlock,
+                    SpectreBlock = _uiSpectre,
+                    BossProtect = _uiBossProtect,
+                    SelectedSkillIds = new HashSet<string>(_selectedSkills),
+                    SelectedSpectreIds = new HashSet<string>(_selectedSpectres),
+                    Progress = progress,
+                };
+                var perfItems = new List<PerformancePatches.ApplyItemVmLike>();
+                PerformancePatches.BuildPlan(_session, _store, opt, _planWrites, perfItems);
+                foreach (var it in perfItems)
+                    _planItems.Add(new ApplyItemVm
+                    {
+                        Tag = it.Tag, TagBrush = TagRedBrush, File = it.File, Summary = it.Summary,
+                    });
             }
             return _planWrites.Count;
         }
@@ -1519,13 +1920,13 @@ namespace RedBeastTool.Wpf
 
         // ---------- 应用 / 预览 ----------
         /// <summary>后台构建写回计划（扫描客户端文件）。期间只禁用按钮，不切换加载态，避免界面闪烁。</summary>
-        async Task<int> BuildApplyPlanSafeAsync()
+        async Task<int> BuildApplyPlanSafeAsync(Action<int, string> progress = null)
         {
             if (_planBusy) return -1;
             _planBusy = true;
             RefreshPendingUi();
             int n;
-            try { n = await Task.Run(() => BuildApplyPlan()); }
+            try { n = await Task.Run(() => BuildApplyPlan(progress)); }
             finally
             {
                 _session?.ClearExtractCache();
@@ -1538,7 +1939,11 @@ namespace RedBeastTool.Wpf
         private async void BtnApplyTop_Click(object sender, RoutedEventArgs e)
         {
             if (_session == null) return;
-            int n = await BuildApplyPlanSafeAsync();
+            // 性能补丁要扫描成千上万个客户端文件：先给全窗进度反馈，再出预览。
+            bool perf = PerfPending();
+            if (perf) ShowWriteBusy("正在扫描性能补丁文件…");
+            int n = await BuildApplyPlanSafeAsync(perf ? PerfProgress : null);
+            if (perf) HideWriteBusy();
             if (n < 0) return;
             if (n == 0)
             {
@@ -1588,15 +1993,20 @@ namespace RedBeastTool.Wpf
 
         async Task ApplyPlanAsync(bool forceBackup = false)
         {
+            ShowWriteBusy("正在备份原版文件…");
             try
             {
                 SetBusy(true, "正在写回（Oodle 重压缩）…");
                 Log.Info($"开始写回客户端（{_planWrites.Count} 个文件）· 强制备份={forceBackup} …");
                 if (forceBackup)
                     Log.Info($"强制备份 · 将清除已有原版备份（{GameSession.ListBackupFiles(_session.GameDir).Count} 个文件），以当前客户端重新建立");
+                PerfProgress(8, $"写回 {_planWrites.Count} 个文件 · 备份原版并校验");
                 var sw = Stopwatch.StartNew();
                 var writes = _planWrites;
+                // 重压缩阶段没有逐文件回调（WriteBack2 内部事务），按阶段推进度 + 日志
+                PerfProgress(20, "Oodle 重压缩中，请勿关闭软件…");
                 string bdir = await Task.Run(() => _session.WriteBack2(writes, forceBackup));
+                PerfProgress(90, "写回完成 · 正在记录补丁状态");
 
                 // 纯净存档：首次打补丁时记下原始内容；还原后移除存档
                 _store.SetGame(_session.GameDir);
@@ -1613,6 +2023,8 @@ namespace RedBeastTool.Wpf
                 _store.States[Patches.IdViewDist] = _uiViewOn ? "on" : "off";
                 _store.States[Patches.IdFog] = _uiFog ? "on" : "off";
                 _store.Save();
+                // 补丁清单写入备份目录：下次启动秒读回显，作为待应用比对的唯一基准
+                SaveManifest();
 
                 // 磁盘状态同步（写回后客户端 = UI 状态）
                 _diskShown = _session.Rows.ToDictionary(r => r.Row, r => r.Shown);
@@ -1627,7 +2039,9 @@ namespace RedBeastTool.Wpf
                     _diskViewRaw = _uiViewDist;
                 }
                 sw.Stop();
+                PerfProgress(100, "全部完成");
                 Log.Info($"写回完成 · {writes.Count} 个文件 · 原版备份={bdir} · 强制备份={forceBackup} · {sw.ElapsedMilliseconds}ms");
+                HideWriteBusy();
                 ShowResult(true,
                     $"已写回 {writes.Count} 个文件（耗时 {sw.ElapsedMilliseconds}ms）。\n\n" +
                     (forceBackup
@@ -1637,6 +2051,7 @@ namespace RedBeastTool.Wpf
             catch (Exception ex)
             {
                 Log.Error("写回失败", ex);
+                HideWriteBusy();
                 ShowResult(false, "写回失败：" + ex.Message);
             }
             SetBusy(false);
@@ -1671,6 +2086,7 @@ namespace RedBeastTool.Wpf
                 int n = await Task.Run(() => GameSession.RestoreAll(_session.GameDir));
                 sw.Stop();
                 Log.Info($"还原完成 · {n} 个文件 · {sw.ElapsedMilliseconds}ms");
+                ClearManifest();   // 客户端已回到最初状态，清掉性能补丁清单
                 ShowResult(true, $"已还原 {n} 个原版文件（耗时 {sw.ElapsedMilliseconds}ms）。\n客户端已回到最初状态。");
                 await LoadAsync();
             }

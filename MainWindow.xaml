@@ -763,6 +763,204 @@
                             </Grid>
                         </Border>
 
+                        <!-- 去除怪物尸体 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Fill="#FCEBEB" />
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Data="M 2 4 H 12 V 6 H 2 Z M 3 6 V 12 H 5 V 6 M 9 6 V 12 H 11 V 6"
+                                              Stroke="#C62828" StrokeThickness="1.3" StrokeLineJoin="Round" />
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="去除怪物尸体" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextMain}" />
+                                        <TextBlock Text="尸体不再显示，复活时恢复（不影响召唤玩法）"
+                                                   FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <CheckBox x:Name="TglNoCorpse" Grid.Column="1" VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitch}"
+                                          Checked="TglNoCorpse_Changed" Unchecked="TglNoCorpse_Changed"
+                                          ToolTip="隐藏死亡怪物尸体渲染" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 粒子效果数量 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" x:Name="ParticleRow" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                            <Ellipse Fill="#FCEBEB" />
+                                            <Path Width="13" Height="13" Stretch="Uniform"
+                                                  Data="M 6 1 V 5 M 6 5 L 3 8 M 6 5 L 9 8 M 6 8 V 12 M 2 7 L 4 9 M 10 7 L 8 9"
+                                                  Stroke="#C62828" StrokeThickness="1.3"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        </Grid>
+                                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="粒子效果数量" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextMain}" />
+                                            <TextBlock Text="按档位减少粒子数量，降低渲染压力"
+                                                       FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <CheckBox x:Name="TglParticle" Grid.Column="1" VerticalAlignment="Center"
+                                              Style="{StaticResource ToggleSwitch}"
+                                              Checked="TglParticle_Changed" Unchecked="TglParticle_Changed"
+                                              ToolTip="开启后按档位减少粒子" />
+                                </Grid>
+                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="ChipParticleLight" GroupName="particle" Content="少量去除"
+                                                 Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
+                                                 Checked="ChipParticle_Checked" Tag="1" />
+                                    <RadioButton x:Name="ChipParticleHeavy" Grid.Column="1" GroupName="particle" Content="大量去除"
+                                                 Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
+                                                 Checked="ChipParticle_Checked" Tag="2" />
+                                    <RadioButton x:Name="ChipParticleAll" Grid.Column="2" GroupName="particle" Content="全部去除"
+                                                 Style="{StaticResource ChipRadio}"
+                                                 Checked="ChipParticle_Checked" Tag="3" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- 泥人补丁 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" x:Name="MudRow" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                            <Ellipse Fill="#FCEBEB" />
+                                            <Path Width="14" Height="14" Stretch="Uniform"
+                                                  Data="M 2 3 H 12 V 11 H 2 Z M 4 5 H 10 M 4 7 H 10 M 4 9 H 8"
+                                                  Stroke="#C62828" StrokeThickness="1.3" StrokeLineJoin="Round" />
+                                        </Grid>
+                                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="泥人补丁" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextMain}" />
+                                            <TextBlock Text="降低贴图与特效细节，提升帧数（逐级递进）"
+                                                       FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <CheckBox x:Name="TglMud" Grid.Column="1" VerticalAlignment="Center"
+                                              Style="{StaticResource ToggleSwitch}"
+                                              Checked="TglMud_Changed" Unchecked="TglMud_Changed"
+                                              ToolTip="开启后按档位降低画质" />
+                                </Grid>
+                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="ChipMudLow" GroupName="mud" Content="低级"
+                                                 Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
+                                                 Checked="ChipMud_Checked" Tag="1" />
+                                    <RadioButton x:Name="ChipMudMedium" Grid.Column="1" GroupName="mud" Content="中级"
+                                                 Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
+                                                 Checked="ChipMud_Checked" Tag="2" />
+                                    <RadioButton x:Name="ChipMudHigh" Grid.Column="2" GroupName="mud" Content="高级"
+                                                 Style="{StaticResource ChipRadio}"
+                                                 Checked="ChipMud_Checked" Tag="3" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- 技能屏蔽 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Fill="#FCEBEB" />
+                                        <Path Width="13" Height="13" Stretch="Uniform"
+                                              Data="M 6 2 L 10 6 L 6 10 L 2 6 Z M 4 6 H 8"
+                                              Stroke="#C62828" StrokeThickness="1.3" StrokeLineJoin="Round" />
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="技能屏蔽" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextMain}" />
+                                        <TextBlock x:Name="SkillCountText" Text="屏蔽指定技能的特效，保留 Boss 提示"
+                                                   FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="BtnSkillConfig" Grid.Column="1" Content="配置" Click="BtnSkillConfig_Click"
+                                        Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
+                                        Margin="0,0,8,0" FontSize="11" />
+                                <CheckBox x:Name="TglSkillBlock" Grid.Column="2" VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitch}"
+                                          Checked="TglSkillBlock_Changed" Unchecked="TglSkillBlock_Changed"
+                                          ToolTip="屏蔽已勾选技能的特效" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 怪物灵体技能去除 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Fill="#FCEBEB" />
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Data="M 3 11 Q 3 5 7 5 Q 11 5 11 11 M 5 5 A 2 2 0 1 1 9 5"
+                                              Stroke="#C62828" StrokeThickness="1.3" StrokeLineJoin="Round" />
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="怪物灵体技能去除" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextMain}" />
+                                        <TextBlock x:Name="SpectreCountText" Text="去除指定灵体的技能特效"
+                                                   FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="BtnSpectreConfig" Grid.Column="1" Content="配置" Click="BtnSpectreConfig_Click"
+                                        Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
+                                        Margin="0,0,8,0" FontSize="11" />
+                                <CheckBox x:Name="TglSpectreBlock" Grid.Column="2" VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitch}"
+                                          Checked="TglSpectreBlock_Changed" Unchecked="TglSpectreBlock_Changed"
+                                          ToolTip="去除已勾选灵体的技能特效" />
+                            </Grid>
+                        </Border>
+
                         <StackPanel Margin="4,12,0,2">
                             <TextBlock Text="修改客户端文件违反用户协议，存在封号风险。写回前自动备份到游戏目录「__POE_Tools_Backup」，可随时「还原」。"
                                        FontSize="10.5" Foreground="#B0B4BB" TextWrapping="Wrap" LineHeight="16" />
@@ -1423,6 +1621,119 @@
                                 Height="32" Width="90" />
                     </StackPanel>
                 </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+
+    <!-- ============ 技能配置弹窗（技能屏蔽 / 灵体去除共用） ============ -->
+    <Grid x:Name="SkillConfigOverlay" Visibility="Collapsed" Background="#73000000"
+          KeyDown="SkillConfigOverlay_KeyDown">
+        <Border Width="560" MaxHeight="620" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="White" CornerRadius="12" Padding="20,16"
+                Effect="{StaticResource PopShadow}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock x:Name="SkillConfigTitle" Text="技能屏蔽" FontSize="16" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMain}" Margin="0,0,0,10" />
+
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SkillSearchBox" Height="30" FontSize="12"
+                             ToolTip="搜索中文名或英文名" TextChanged="SkillSearchBox_TextChanged" />
+                    <TextBlock x:Name="SkillSearchHint" Text="搜索中文名 / 英文名" FontSize="11"
+                               Foreground="#B0B4BB" IsHitTestVisible="False" VerticalAlignment="Center"
+                               Margin="10,0,0,0" />
+                    <Button Grid.Column="1" Content="清空搜索" Click="SkillClearSearch_Click"
+                            Style="{StaticResource TextButton}" FontSize="11" Margin="8,0,0,0" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MinHeight="240">
+                    <ItemsControl x:Name="SkillItemList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#F7F8FA" CornerRadius="6" Padding="8,6" Margin="0,0,0,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding Checked, Mode=TwoWay}"
+                                                  Click="SkillItemCheck_Click" />
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Cn}" FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource TextMain}" />
+                                                <TextBlock Text="{Binding En}" FontSize="10.5"
+                                                           Foreground="#9AA0A6" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding PathHint}" FontSize="10"
+                                                       Foreground="#B0B4BB" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding PathHint}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="3" Margin="0,12,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="全选当前结果" Click="SkillSelectAll_Click" Style="{StaticResource TextButton}" FontSize="11" />
+                        <Button Content="清空选择" Click="SkillSelectNone_Click" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
+                        <TextBlock x:Name="SkillCountInfo" Text="已选 0 · 显示 0" FontSize="11"
+                                   Foreground="#9AA0A6" Margin="0,0,0,0" HorizontalAlignment="Right" />
+                    </StackPanel>
+                    <!-- Boss 保护 + 小字解释 -->
+                    <CheckBox x:Name="BossProtectCheck" Content="自动保留 Boss 关键提示（推荐）"
+                              Style="{StaticResource LabeledTriCheck}" Margin="0,0,0,4"
+                              IsChecked="True" ToolTip="屏蔽时跳过 Boss 起手/警示特效，避免看不到抬手提示" />
+                    <TextBlock x:Name="BossProtectHint"
+                               Text="勾选后，屏蔽会跳过 Boss 的起手与警示特效（如西鲁斯、奇美拉、谵妄）。不勾会把这些提示一起清掉，攻坚时看不到 Boss 抬手，容易暴毙。"
+                               FontSize="10" Foreground="#B0B4BB" TextWrapping="Wrap" LineHeight="15"
+                               Margin="20,0,0,8" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Click="SkillConfigCancel_Click" Style="{StaticResource AppWhiteButton}"
+                                Height="32" Width="100" Margin="0,0,8,0" />
+                        <Button Content="确定" Click="SkillConfigOk_Click" Style="{StaticResource AppPrimaryButton}"
+                                Height="32" Width="100" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+
+    <!-- ============ 写入反馈遮罩（方案 B：全窗遮罩 + 进度 + 日志） ============ -->
+    <Grid x:Name="WriteBusyOverlay" Visibility="Collapsed" Background="#E6FFFFFF">
+        <Border Width="420" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="White" BorderBrush="{StaticResource CardStroke}" BorderThickness="1"
+                CornerRadius="12" Padding="24,20" Effect="{StaticResource PopShadow}">
+            <StackPanel>
+                <TextBlock Text="正在写入客户端文件" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMain}" HorizontalAlignment="Center" />
+                <TextBlock x:Name="WriteBusyMsg" Text="准备中…" FontSize="11.5"
+                           Foreground="{StaticResource SecondaryText}" Margin="0,12,0,6" />
+                <ProgressBar x:Name="WriteBusyBar" Height="8" Minimum="0" Maximum="100" Value="0" />
+                <TextBlock x:Name="WriteBusyPct" Text="0%" FontSize="11" Foreground="#9AA0A6"
+                           HorizontalAlignment="Right" Margin="0,4,0,0" />
+                <Border Background="#F7F8FA" CornerRadius="8" Padding="10" Margin="0,14,0,0" Height="110">
+                    <ScrollViewer x:Name="WriteBusyLogScroll" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock x:Name="WriteBusyLog" Text="" FontSize="10.5" Foreground="#5F6368"
+                                   FontFamily="Consolas" TextWrapping="Wrap" LineHeight="16" />
+                    </ScrollViewer>
+                </Border>
+                <TextBlock Text="写入期间请勿关闭软件或启动游戏。大量文件可能需要几分钟。"
+                           FontSize="10.5" Foreground="#B0B4BB" TextWrapping="Wrap" Margin="0,12,0,0" />
             </StackPanel>
         </Border>
     </Grid>
