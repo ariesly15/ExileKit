@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -8,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using RedBeastTool.Wpf;   // Log（与 Core 同项目，日志实现在此命名空间）
 
 namespace RedBeastTool.Core
 {
@@ -185,16 +187,20 @@ namespace RedBeastTool.Core
         DatTable _bestiary;
         public List<BeastRow> Rows = [];
 
+        // 轻量态：只持有启动快照里的展示数据，不解析 300 万条索引。
+        // 直到真正需要读写客户端文件（应用 / 还原 / 技能路径核对）时才 EnsureFull()。
+        public bool IsLight { get; private set; }
+        bool _snapPathsAvailable;
+        int _snapRowSize, _snapToggleOffset;
+        readonly object _fullLock = new();
+
         public GameSession(string gameDir)
         {
             GameDir = gameDir;
             string indexPath = Path.Combine(gameDir, "Bundles2", "_.index.bin");
             if (!File.Exists(indexPath))
                 throw new FileNotFoundException($"未找到 {indexPath}，请确认这是流放之路客户端目录");
-            string dll = Oodle.FindDll();
-            Oodle.Load(dll);
-            Oodle = new Oodle();
-            Index = new BundleIndex(File.ReadAllBytes(indexPath), gameDir, Oodle);
+            LoadOodleAndIndex(gameDir, indexPath);
 
             var schema = LoadSchema();
             var defB = PickTableDef(schema, "BestiaryCapturableMonsters");
@@ -215,6 +221,62 @@ namespace RedBeastTool.Core
             catch { mv = null; }
 
             Rows = BuildRows(mv);
+        }
+
+        GameSession() { }
+
+        /// <summary>从启动快照构造轻量会话：不读取任何客户端文件。</summary>
+        public static GameSession FromSnapshot(string gameDir, StartupSnapshot s)
+        {
+            var g = new GameSession
+            {
+                GameDir = gameDir,
+                IsLight = true,
+                _snapPathsAvailable = s.PathsAvailable,
+                _snapRowSize = s.BestiaryRowSize,
+                _snapToggleOffset = s.BestiaryToggleOffset,
+                BestiaryPath = s.BestiaryPath,
+                BestiaryBytes = Convert.FromBase64String(s.BestiaryBytesBase64),
+            };
+            g.Rows = new List<BeastRow>(s.Rows.Count);
+            foreach (var r in s.Rows)
+                g.Rows.Add(new BeastRow
+                {
+                    Row = r.Row,
+                    Name = r.Name ?? "",
+                    MonsterId = r.MonsterId ?? "",
+                    Shown = r.Shown,
+                    MvKey = r.MvKey,
+                    IconBase = r.IconBase ?? "",
+                    BeastType = string.IsNullOrEmpty(r.BeastType) ? "normal" : r.BeastType,
+                    Use = r.Use ?? "",
+                    NameEn = r.NameEn ?? "",
+                });
+            return g;
+        }
+
+        void LoadOodleAndIndex(string gameDir, string indexPath)
+        {
+            string dll = Oodle.FindDll();
+            Oodle.Load(dll);
+            Oodle = new Oodle();
+            Index = new BundleIndex(File.ReadAllBytes(indexPath), gameDir, Oodle);
+        }
+
+        /// <summary>按需升级为完整会话（加载 Oodle + 解析索引）。线程安全，重复调用无副作用。</summary>
+        public void EnsureFull()
+        {
+            if (!IsLight) return;
+            lock (_fullLock)
+            {
+                if (!IsLight) return;
+                string indexPath = Path.Combine(GameDir, "Bundles2", "_.index.bin");
+                if (!File.Exists(indexPath))
+                    throw new FileNotFoundException($"未找到 {indexPath}，请确认客户端目录有效");
+                LoadOodleAndIndex(GameDir, indexPath);
+                _snapPathsAvailable = Index.HasPaths;
+                IsLight = false;
+            }
         }
 
         static JsonElement LoadSchema()
@@ -319,12 +381,13 @@ namespace RedBeastTool.Core
             return i >= 0 ? path[(i + 1)..] : path;
         }
 
-        /// <summary>根据开关映射生成新的 bestiary datc64 字节。</summary>
+        /// <summary>根据开关映射生成新的 bestiary datc64 字节。
+        /// 轻量态下用快照里保存的行大小/开关列偏移，无需重建 DatTable。</summary>
         public byte[] NewBestiaryBytes(IEnumerable<KeyValuePair<int, bool>> shownMap)
         {
             var buf = (byte[])BestiaryBytes.Clone();
-            int rs = _bestiary.RowSize;
-            int off3 = _bestiary.ColOffsets[ColToggle];
+            int rs = _bestiary != null ? _bestiary.RowSize : _snapRowSize;
+            int off3 = _bestiary != null ? _bestiary.ColOffsets[ColToggle] : _snapToggleOffset;
             foreach (var kv in shownMap)
                 buf[4 + kv.Key * rs + off3] = kv.Value ? (byte)1 : (byte)0;
             return buf;
@@ -352,6 +415,7 @@ namespace RedBeastTool.Core
         /// 任何异常都返回 null，由调用方降级为提示，绝不影响正常写回。</summary>
         public byte[] ExtractPristine(string path)
         {
+            EnsureFull();   // 备份索引解压需要 Oodle
             if (!_pristineTried)
             {
                 _pristineTried = true;
@@ -431,9 +495,10 @@ namespace RedBeastTool.Core
         /// ④ 任一步失败则回滚内存索引并保留旧备份（forceBackup 时旧备份只是改名暂存）。
         /// 写前把受影响文件的「原版」备份到游戏目录 __POE_Tools_Backup（已存在则不重复备份）。
         /// forceBackup=true 时以当前客户端重新建立一份完整原版备份。返回备份目录。</summary>
-        public string WriteBack2(IReadOnlyList<FileWrite> writes, bool forceBackup = false)
+        public string WriteBack2(IReadOnlyList<FileWrite> writes, bool forceBackup = false, Action<int, int> bundleProgress = null)
         {
             if (writes.Count == 0) return null;
+            EnsureFull();   // 写回需要完整索引
 
             if (IsGameRunning())
                 throw new InvalidOperationException("检测到流放之路客户端正在运行，请先完全退出游戏再写回，避免文件占用导致客户端损坏。");
@@ -447,22 +512,24 @@ namespace RedBeastTool.Core
             var bundleSizesBackup = Index.Bundles.Select(b => b.UncompressedSize).ToArray();
             string oldBackup = null;
             bool committed = false;
+            var staged = new List<string>();   // 已写好的 .tmp_patch 路径，catch 回滚需要
 
             // 第 0 步（forceBackup）：旧备份改名暂存，不删除——失败时还能拿回来
             if (forceBackup) oldBackup = StageOldBackup(bdir);
 
-            // 收集所有待提交内容：(目标路径, 新字节)，全部算完并写 tmp 后才统一提交
-            var pending = new List<(string dest, byte[] data, bool isIndex)>();
             try
             {
-                // 1. 定位并按 bundle 分组（先全部校验，缺一个就整体失败，不写任何文件）
-                var byBundle = new SortedDictionary<int, List<(IndexFileRecord rec, byte[] content)>>();
+                // 1. 定位并按 bundle 分组（先全部校验，缺一个就整体失败，不写任何文件）。
+                //    关键：这里只保存 FileWrite 引用，绝不调用 ResolveNewBytes()！
+                //    降级还原 14 万个 DDS 时工厂会解出约 96GB 原内容，若在此一次性全部解析
+                //    会直接把内存撑爆（实测 14GB+）。真正的内容在第 3 步按 bundle 现用现生成。
+                var byBundle = new SortedDictionary<int, List<(IndexFileRecord rec, FileWrite w)>>();
                 foreach (var w in writes)
                 {
                     var rec = Index.FindFile(w.Path) ?? throw new FileNotFoundException("index 中找不到: " + w.Path);
                     if (!byBundle.TryGetValue(rec.BundleId, out var list))
                         byBundle[rec.BundleId] = list = new();
-                    list.Add((rec, w.NewBytes));
+                    list.Add((rec, w));
                 }
 
                 // 2. 备份原版文件（备份失败不影响后续，但记 manifest）
@@ -491,63 +558,130 @@ namespace RedBeastTool.Core
                 }
                 manifest.Save(bdir);
 
-                // 3. 在内存索引副本上做全部改动，并把结果写入临时文件（尚未替换正式文件）
-                var recIndex = new Dictionary<IndexFileRecord, int>(Index.FileList.Count);
-                for (int i = 0; i < Index.FileList.Count; i++) recIndex[Index.FileList[i]] = i;
-                foreach (var kv in byBundle)
+                // 3. 在内存索引副本上做全部改动，逐个 bundle 立即写临时文件（尚未替换正式文件）。
+                //    关键：不把各 bundle 的成品字节同时留在 pending 里——Tiny_* 包解压后达 200~570MB，
+                //    全部累积会让内存冲到数 GB。改为算完一个就落盘 .tmp，释放后再处理下一个。
+                // 一次性把 300 万条文件记录按 bundle 分桶。原实现对每个待改 bundle 都全量遍历
+                // FileList：泥人贴图涉及 26681 个 bundle，等于 26681×300万 ≈ 800 亿次比较，
+                // 这是「比对客户端现状」之后真正的时间黑洞。分桶后降为一次 O(N) 扫描。
+                // 桶内直接保存 (rec, index)，省掉 recIndex 这张 300 万项哈希表与每桶的 List 副本。
+                var filesByBundle = new Dictionary<int, List<(IndexFileRecord rec, int idx)>>();
+                for (int i = 0; i < Index.FileList.Count; i++)
                 {
-                    int bid = kv.Key;
-                    var bundle = Index.Bundles[bid];
-                    if (bundle.FilePath == null)
-                        throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
-                    var contents = new Dictionary<IndexFileRecord, byte[]>();
-                    foreach (var (rec, content) in kv.Value) contents[rec] = content;
-
-                    var bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), Oodle);
-                    var data = bf.ReadAll();
-                    var files = new List<IndexFileRecord>();
-                    foreach (var rec in Index.FileList)
-                        if (rec.BundleId == bid) files.Add(rec);
-                    files.Sort((a, b) => a.Offset.CompareTo(b.Offset));
-
-                    using var ms = new MemoryStream();
-                    foreach (var rec in files)
-                    {
-                        byte[] content = contents.TryGetValue(rec, out var nb)
-                            ? nb
-                            : data.AsSpan(rec.Offset, rec.Size).ToArray();
-                        int off = (int)ms.Position;
-                        ms.Write(content, 0, content.Length);
-                        Index.PatchFileEntryAt(recIndex[rec], off, content.Length);
-                    }
-                    var newData = ms.ToArray();
-                    Index.PatchBundleSize(bid, newData.Length);
-                    pending.Add((bundle.FilePath, bf.Save(newData, Oodle), false));
+                    var rec = Index.FileList[i];
+                    if (!filesByBundle.TryGetValue(rec.BundleId, out var bucket))
+                        filesByBundle[rec.BundleId] = bucket = new();
+                    bucket.Add((rec, i));
                 }
+
+                int bundlesDone = 0, bundlesTotal = byBundle.Count;
+                // 写回是「读包→解压→重组→重压缩→落盘」，纯 I/O + CPU 密集，串行处理 2.6 万个包
+                // 就是几分钟。改为并行处理不同 bundle：每个线程只持有自己那一包的 C+U+S，
+                // 峰值 = 并发数 × 单包峰值，受并发数上限约束，不会随包数累积。
+                // 还原场景的 Factory 依赖备份索引的 2 槽缓存（非线程安全），此时退化为串行。
+                bool hasFactory = writes.Any(w => w.NewBytesFactory != null);
+                int maxPar = hasFactory ? 1 : Math.Min(8, Environment.ProcessorCount);
+                var patchEntries = new ConcurrentBag<(int idx, int off, int size)>();
+                var bundleSizes = new ConcurrentBag<(int bid, int size)>();
+                var stagedBag = new ConcurrentBag<string>();
+                var swBundles = Stopwatch.StartNew();
+
+                Parallel.ForEach(byBundle,
+                    new ParallelOptions { MaxDegreeOfParallelism = maxPar },
+                    kv =>
+                    {
+                        int bid = kv.Key;
+                        var bundle = Index.Bundles[bid];
+                        if (bundle.FilePath == null)
+                            throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
+
+                        var bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), Oodle);
+                        var data = bf.ReadAll();
+
+                        // 先读包再解析内容：流式变换（Transform）需要从 bundle 原文切片出现改现写。
+                        // 粒子 3.8 万个文件只存委托，目标字节不预先生成，峰值内存不随文件数累积。
+                        var contents = new Dictionary<IndexFileRecord, byte[]>();
+                        foreach (var (rec, w) in kv.Value)
+                        {
+                            if (w.Transform != null)
+                            {
+                                var original = new byte[rec.Size];
+                                Buffer.BlockCopy(data, rec.Offset, original, 0, rec.Size);
+                                contents[rec] = w.Transform(original)
+                                    ?? throw new IOException("流式变换失败: " + w.Path);
+                            }
+                            else
+                                contents[rec] = w.ResolveNewBytes()
+                                    ?? throw new IOException("目标内容生成失败: " + w.Path);
+                        }
+                        // bucket 由多线程共享，只读；在本线程内按 offset 排序生成副本
+                        var files = filesByBundle.TryGetValue(bid, out var bucketForBid)
+                            ? bucketForBid
+                            : new List<(IndexFileRecord rec, int idx)>();
+                        var ordered = files.OrderBy(x => x.rec.Offset).ToArray();
+
+                        long total = 0;
+                        foreach (var (rec, _idx) in ordered)
+                            total += contents.TryGetValue(rec, out var nb) ? nb.Length : rec.Size;
+                        if (total > int.MaxValue) throw new IOException("bundle 解压后过大，无法写回: " + bundle.Path);
+                        var newData = new byte[(int)total];
+                        int pos = 0;
+                        foreach (var (rec, fileIdx) in ordered)
+                        {
+                            int len;
+                            if (contents.TryGetValue(rec, out var nb))
+                            {
+                                Buffer.BlockCopy(nb, 0, newData, pos, nb.Length);
+                                len = nb.Length;
+                            }
+                            else
+                            {
+                                Buffer.BlockCopy(data, rec.Offset, newData, pos, rec.Size);
+                                len = rec.Size;
+                            }
+                            patchEntries.Add((fileIdx, pos, len));
+                            pos += len;
+                        }
+                        bundleSizes.Add((bid, newData.Length));
+
+                        string tmp = bundle.FilePath + ".tmp_patch";
+                        bf.SaveToFile(newData, data, Oodle, tmp);
+                        stagedBag.Add(tmp);
+                        int d = Interlocked.Increment(ref bundlesDone);
+                        // 8 路并行每秒完成数百包，每包都回调会用 Dispatcher 消息淹没 UI 线程，
+                        // 表现为窗口「未响应」。每 200 包（或最后一包）上报一次即可。
+                        if (d % 200 == 0 || d == bundlesTotal)
+                            bundleProgress?.Invoke(d, bundlesTotal);
+                    });
+
+                // 索引改动串行统一应用：300 万条记录的 raw index 与对象字段不做并发写
+                foreach (var (idx, off, size) in patchEntries)
+                    Index.PatchFileEntryAt(idx, off, size);
+                foreach (var (bid, size) in bundleSizes)
+                    Index.PatchBundleSize(bid, size);
+                staged.AddRange(stagedBag);
+                swBundles.Stop();
+                Log.Info($"bundle 重压缩完成 · {bundlesTotal} 包 · 并发={maxPar} · {swBundles.ElapsedMilliseconds}ms");
 
                 var oldIdxBf = new BundleFile(File.ReadAllBytes(idxPath), Oodle);
-                pending.Add((idxPath, oldIdxBf.Save(Index.RawIndexData, Oodle), true));
+                var idxPristine = oldIdxBf.ReadAll();
+                string idxTmp = idxPath + ".tmp_patch";
+                oldIdxBf.SaveToFile(Index.RawIndexData, idxPristine, Oodle, idxTmp);
+                staged.Add(idxTmp);
+                idxPristine = null; oldIdxBf = null;
 
-                // 4. 全部内容就绪：先写全部 .tmp，成功后原子替换正式文件（同目录 Move 为原子操作）
-                var staged = new List<string>();
-                foreach (var (dest, data, _) in pending)
-                {
-                    string tmp = dest + ".tmp_patch";
-                    File.WriteAllBytes(tmp, data);
-                    staged.Add(tmp);
-                }
-                foreach (var (dest, _, _) in pending)
-                {
-                    string tmp = dest + ".tmp_patch";
-                    File.Move(tmp, dest, overwrite: true);   // .NET 6+ 同卷原子替换，无 Delete 窗口
-                }
+                // 4. 全部临时文件写成功：原子替换正式文件（同目录 Move，无 Delete 窗口）。
+                //    2.6 万个 Move 串行也要几十秒，各文件互不依赖，可并行。
+                Parallel.ForEach(staged, new ParallelOptions { MaxDegreeOfParallelism = maxPar },
+                    tmp =>
+                    {
+                        string dest = tmp.Substring(0, tmp.Length - ".tmp_patch".Length);
+                        File.Move(tmp, dest, overwrite: true);
+                    });
                 committed = true;
 
                 // 5. 全部成功后才清理旧备份、失效会话缓存（强制备份后原版内容已变）
                 DiscardOldBackup(oldBackup);
-                _pristineIndex = null;
-                _pristineTried = false;
-                ClearExtractCache();
                 return bdir;
             }
             catch
@@ -561,29 +695,60 @@ namespace RedBeastTool.Core
                 }
                 for (int i = 0; i < Index.Bundles.Count && i < bundleSizesBackup.Length; i++)
                     Index.Bundles[i].UncompressedSize = bundleSizesBackup[i];
-                foreach (var (dest, _, _) in pending)
-                {
-                    string tmp = dest + ".tmp_patch";
+                foreach (var tmp in staged)
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
-                }
                 // 若已部分提交（有文件成功替换），尽力恢复：forceBackup 的旧备份改名退回
                 if (!committed && oldBackup != null && Directory.Exists(oldBackup) && !Directory.Exists(bdir))
                     Directory.Move(oldBackup, bdir);
                 throw;   // 保留旧备份（forceBackup 时 .old_ 目录未动），由上层提示用户
             }
+            finally
+            {
+                // 成功/失败都清两套解压缓存：主索引与备份索引各有 2 槽，每槽可占 200~570MB
+                ClearAllExtractCaches();
+            }
         }
 
         /// <summary>按路径正则列出索引内文件（小写路径）。</summary>
-        public List<string> FindFiles(string pathPattern) => Index.FindByPattern(pathPattern);
+        public List<string> FindFiles(string pathPattern)
+        {
+            EnsureFull();
+            return Index.FindByPattern(pathPattern);
+        }
+
+        /// <summary>按 bundle 分组的文件列表：批量解压时同 bundle 文件连续，2 槽缓存高效命中。</summary>
+        public List<string> FindFilesGrouped(string pathPattern)
+        {
+            EnsureFull();
+            return Index.FindByPatternGrouped(pathPattern);
+        }
 
         /// <summary>解出索引内任意文件。</summary>
-        public byte[] ExtractFile(string path, bool useCache = false) => Index.Extract(path, Oodle, useCache);
+        public byte[] ExtractFile(string path, bool useCache = false)
+        {
+            EnsureFull();
+            return Index.Extract(path, Oodle, useCache);
+        }
 
-        /// <summary>清空批量解压缓存。</summary>
-        public void ClearExtractCache() => Index.ClearExtractCache();
+        /// <summary>清空批量解压缓存。轻量态下没有索引，直接跳过（不触发加载）。</summary>
+        public void ClearExtractCache() => Index?.ClearExtractCache();
 
-        /// <summary>索引路径段是否解析成功（画面增强功能依赖）。</summary>
-        public bool PathsAvailable => Index.HasPaths;
+        /// <summary>同时清空主索引与备份索引的解压缓存，并释放备份索引对象。</summary>
+        public void ClearAllExtractCaches()
+        {
+            ClearExtractCache();
+            _pristineIndex?.ClearExtractCache();
+            _pristineIndex = null;
+            _pristineTried = false;
+        }
+
+        /// <summary>索引路径段是否解析成功（画面增强功能依赖）。
+        /// 轻量态返回快照里的值，不触发索引加载——UI 刷新会高频读取此属性。</summary>
+        public bool PathsAvailable => Index != null ? Index.HasPaths : _snapPathsAvailable;
+
+        /// <summary>快照采集用：bestiary 表的行大小与显示开关列偏移。</summary>
+        public int BestiaryRowSize => _bestiary != null ? _bestiary.RowSize : _snapRowSize;
+        public int BestiaryToggleOffset => _bestiary != null ? _bestiary.ColOffsets[ColToggle] : _snapToggleOffset;
 
         /// <summary>备份目录下的原版文件清单（相对路径，/ 分隔）。</summary>
         /// <summary>本软件写入备份目录的补丁状态清单文件名（不是原版备份，还原时不参与覆盖）。</summary>

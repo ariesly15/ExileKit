@@ -139,6 +139,102 @@ namespace RedBeastTool.Core
             return outp;
         }
 
+        /// <summary>流式重打包到 .tmp_patch。与 Save() 字节布局完全一致，但：
+        /// 1) 复用调用方已解压的 pristine 数据比较，不再对每个 chunk 调 ReadChunk() 二次解压旧包；
+        /// 2) 逐块比较/压缩后直接写盘，不构造 blobs[][] 与最终 outp[] 两份全量数组。
+        /// 单包峰值由 C+2U+2S 降到约 C+U+S（C=压缩数据, U=解压数据, S=重压缩数据）。</summary>
+        public void SaveToFile(byte[] uncompressed, byte[] pristine, Oodle oodle, string path,
+            int codec = 9, int level = 4)
+        {
+            int chunkSize = ChunkSize > 0 ? ChunkSize : ChunkSizeDefault;
+            int chunkCount = Math.Max(1, (uncompressed.Length + chunkSize - 1) / chunkSize);
+            int headSize = 48 + chunkCount * 4;
+            int headerLen = 60 + chunkCount * 4;
+
+            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
+                       64 * 1024, FileOptions.SequentialScan))
+            {
+                fs.SetLength(headerLen);   // 头部与 size 表占位，最后回填
+                fs.Position = headerLen;
+
+                var sizes = new int[chunkCount];
+                var scratch = new byte[chunkSize];   // 复用同一缓冲，避免每块新建 LOH 数组
+                int compTotal = 0;
+
+                for (int i = 0; i < chunkCount; i++)
+                {
+                    int len = Math.Min(chunkSize, uncompressed.Length - i * chunkSize);
+                    int reusedOff = -1, reusedLen = 0;
+
+                    if (i < ChunkCount)
+                    {
+                        int oldUncStart = i * ChunkSize;
+                        if (oldUncStart < UncompressedSize)
+                        {
+                            int oldLen = i == ChunkCount - 1
+                                ? UncompressedSize - ChunkSize * (ChunkCount - 1)
+                                : ChunkSize;
+                            if (oldLen == len && oldUncStart + oldLen <= (pristine?.Length ?? 0))
+                            {
+                                bool same = true;
+                                for (int k = 0; k < len; k++)
+                                    if (pristine[oldUncStart + k] != uncompressed[i * chunkSize + k])
+                                    { same = false; break; }
+                                if (same) { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
+                            }
+                            else if (oldLen == len && pristine == null)
+                            {
+                                // 未提供已解压数据时保留 Save() 的兼容路径
+                                var oldU = ReadChunk(i);
+                                if (oldU.Length == len)
+                                {
+                                    bool same = true;
+                                    for (int k = 0; k < len; k++)
+                                        if (oldU[k] != uncompressed[i * chunkSize + k])
+                                        { same = false; break; }
+                                    if (same) { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
+                                }
+                            }
+                        }
+                    }
+
+                    if (reusedLen > 0)
+                    {
+                        fs.Write(_raw, reusedOff, reusedLen);   // 未变化的块直接写原压缩数据
+                        sizes[i] = reusedLen;
+                    }
+                    else
+                    {
+                        // Oodle.Compress 用 src.Length，必须传长度精确等于 len 的数组
+                        byte[] src = len == chunkSize ? scratch : new byte[len];
+                        Buffer.BlockCopy(uncompressed, i * chunkSize, src, 0, len);
+                        byte[] blob = Compressor == 0 ? src : oodle.Compress(src, codec, level);
+                        int blobLen = Compressor == 0 ? len : blob.Length;
+                        fs.Write(blob, 0, blobLen);
+                        sizes[i] = blobLen;
+                    }
+                    compTotal += sizes[i];
+                }
+
+                // 回填头与尺寸表
+                var head = new byte[headerLen];
+                Action<int, int> w32 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 4);
+                Action<int, long> w64 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 8);
+                w32(0, uncompressed.Length);
+                w32(4, compTotal);
+                w32(8, headSize);
+                w32(12, Compressor);
+                w32(16, Unknown);
+                w64(20, uncompressed.Length);
+                w64(28, compTotal);
+                w32(36, chunkCount);
+                w32(40, chunkSize);
+                Buffer.BlockCopy(sizes, 0, head, 60, chunkCount * 4);
+                fs.Position = 0;
+                fs.Write(head, 0, head.Length);
+            }
+        }
+
         public static bool LooksLikeBundle(byte[] data)
         {
             if (data.Length < 60) return false;
@@ -172,7 +268,11 @@ namespace RedBeastTool.Core
         public int BundleId;
         public int Offset;
         public int Size;
-        public string Path;
+        /// <summary>路径在所属 BundleIndex 的 UTF-8 字节池中的偏移；-1 表示无路径。
+        /// 300 万条路径若各存一个 string，光对象头就 74MB、UTF-16 字符 361MB；
+        /// 改为共享池后常驻从 435MB 降到约 190MB。</summary>
+        public int PathOff = -1;
+        public int PathLen;
     }
 
     /// <summary>_.index.bin 解析：bundle 表 + 文件表(hash→bundle/offset/size) + 目录表 + 路径数据。
@@ -188,6 +288,10 @@ namespace RedBeastTool.Core
         byte[] _rawIndex;                 // 解压后的索引原始数据
         long _fileTablePos;               // 文件表起始位置（每条 20B）
         long[] _bundleSizePos;            // bundle 表中每条 UncompressedSize 字段的偏移
+        // 300 万条路径共享一个 UTF-8 字节池：原来是 300 万个独立 string（对象头 74MB +
+        // UTF-16 字符 361MB = 435MB 常驻），改为池后约 190MB，且不再是 300 万个 GC 对象。
+        byte[] _pathPool = new byte[1 << 20];
+        int _pathPoolLen;
 
         /// <summary>解压后的索引原始数据（写回时原地改文件表/包表后重压缩）。</summary>
         public byte[] RawIndexData => _rawIndex;
@@ -236,6 +340,13 @@ namespace RedBeastTool.Core
             pos += (int)nDirs * 20; // 目录段 20B/项（hash8+offset4+size4+recursiveSize4），之后是路径 bundle
             if (!light)
             {
+                // 一次性预分配路径池，避免从 1MB 翻倍扩容到 200MB 时产生 8 个中间大数组
+                // （累计约 255MB LOH 垃圾，压缩后碎片仍占 WS，实测反而比改造前高 256MB）。
+                // 平均路径约 63 字节，72/条留 14% 余量；不够时 AppendPath 按刚需再扩一次。
+                long poolCap = (long)nFiles * 72;
+                if (poolCap < 1 << 20) poolCap = 1 << 20;
+                if (poolCap > int.MaxValue) poolCap = int.MaxValue;
+                _pathPool = new byte[(int)poolCap];
                 TryParsePaths(data, dirTablePos, pos, (int)nFiles, oodle);
                 // 目录段之后没有可识别数据时退回旧逻辑（仅目录计数）
                 ResolveBundleFiles();
@@ -290,8 +401,8 @@ namespace RedBeastTool.Core
                             Buffer.BlockCopy(pref, 0, full, 0, pref.Length);
                             Buffer.BlockCopy(blob, ptr, full, pref.Length, slen);
                             if (isBase) temp.Add(full);
-                            else if (Files.TryGetValue(NameHash.Compute(full), out var f2) && f2.Path == null)
-                            { f2.Path = Encoding.UTF8.GetString(full).ToLowerInvariant(); assigned++; }
+                            else if (Files.TryGetValue(NameHash.Compute(full), out var f2) && f2.PathOff < 0)
+                            { AppendPath(f2, full, 0, full.Length); assigned++; }
                         }
                         else
                         {
@@ -301,8 +412,8 @@ namespace RedBeastTool.Core
                                 Buffer.BlockCopy(blob, ptr, str, 0, slen);
                                 temp.Add(str);
                             }
-                            else if (Files.TryGetValue(NameHash.Compute(blob, ptr, slen), out var f2) && f2.Path == null)
-                            { f2.Path = Encoding.UTF8.GetString(blob, ptr, slen).ToLowerInvariant(); assigned++; }
+                            else if (Files.TryGetValue(NameHash.Compute(blob, ptr, slen), out var f2) && f2.PathOff < 0)
+                            { AppendPath(f2, blob, ptr, slen); assigned++; }
                         }
                         ptr = nul + 1;
                     }
@@ -315,6 +426,39 @@ namespace RedBeastTool.Core
             catch { HasPaths = false; }
         }
 
+        /// <summary>把一条路径的 UTF-8 字节小写化后追加到共享池，记录 (off,len)。
+        /// 路径均为 ASCII，小写化直接对字节做 A-Z→a-z，避免生成 string。</summary>
+        void AppendPath(IndexFileRecord rec, byte[] src, int srcOff, int len)
+        {
+            if (_pathPoolLen + len > _pathPool.Length)
+            {
+                // 按刚需扩容（预分配通常已足够），避免翻倍产生中间大数组
+                long cap = (long)_pathPoolLen + len + (1 << 20);
+                if (cap > int.MaxValue) cap = int.MaxValue;
+                Array.Resize(ref _pathPool, (int)cap);
+            }
+            rec.PathOff = _pathPoolLen;
+            rec.PathLen = len;
+            for (int i = 0; i < len; i++)
+            {
+                byte c = src[srcOff + i];
+                _pathPool[_pathPoolLen + i] = (c >= (byte)'A' && c <= (byte)'Z') ? (byte)(c + 32) : c;
+            }
+            _pathPoolLen += len;
+        }
+
+        /// <summary>按需把池中路径解码为 string（正则匹配之外的场景才调用）。</summary>
+        public string GetPath(IndexFileRecord rec)
+            => rec.PathOff < 0 ? null : Encoding.UTF8.GetString(_pathPool, rec.PathOff, rec.PathLen);
+
+        /// <summary>把池中路径解码到调用方提供的 char 缓冲，返回长度（零分配）。</summary>
+        int DecodePath(IndexFileRecord rec, ref char[] buf)
+        {
+            if (rec.PathOff < 0) return 0;
+            if (buf.Length < rec.PathLen) buf = new char[rec.PathLen];
+            return Encoding.UTF8.GetChars(_pathPool, rec.PathOff, rec.PathLen, buf, 0);
+        }
+
         static int CountNulls(byte[] b)
         {
             int n = 0;
@@ -322,17 +466,49 @@ namespace RedBeastTool.Core
             return n;
         }
 
-        /// <summary>按路径正则列出索引内文件（依赖路径段解析成功）。返回小写路径。</summary>
+        /// <summary>按路径正则列出索引内文件（依赖路径段解析成功）。返回小写路径。
+        /// 路径存在共享 UTF-8 池中，匹配时解码到复用的 char 缓冲，避免 300 万次 string 分配。</summary>
         public List<string> FindByPattern(string pathPattern)
         {
             var outp = new List<string>();
             if (!HasPaths) return outp;
             var rx = new System.Text.RegularExpressions.Regex(pathPattern,
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            char[] buf = new char[256];
             foreach (var rec in FileList)
             {
-                if (rec.Path != null && rx.IsMatch(rec.Path)) outp.Add(rec.Path);
+                if (rec.PathOff < 0) continue;
+                int n = DecodePath(rec, ref buf);
+                if (rx.IsMatch(new ReadOnlySpan<char>(buf, 0, n)))
+                    outp.Add(new string(buf, 0, n));
             }
+            return outp;
+        }
+
+        /// <summary>与 FindByPattern 相同，但结果按 (bundle, offset) 排序。
+        /// 批量逐文件解压时，2 槽 bundle 缓存要求同 bundle 文件连续命中；
+        /// 若按文件表原顺序，粒子文件会在 6 个 200~570MB 的 Tiny 包间来回跳，
+        /// 每个文件都触发整包重解压——实测 2400 个文件耗时 140s、内存冲到 15GB。</summary>
+        public List<string> FindByPatternGrouped(string pathPattern)
+        {
+            var matches = new List<IndexFileRecord>();
+            if (!HasPaths) return [];
+            var rx = new System.Text.RegularExpressions.Regex(pathPattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            char[] buf = new char[256];
+            foreach (var rec in FileList)
+            {
+                if (rec.PathOff < 0) continue;
+                int n = DecodePath(rec, ref buf);
+                if (rx.IsMatch(new ReadOnlySpan<char>(buf, 0, n))) matches.Add(rec);
+            }
+            matches.Sort((a, b) =>
+            {
+                int c = a.BundleId.CompareTo(b.BundleId);
+                return c != 0 ? c : a.Offset.CompareTo(b.Offset);
+            });
+            var outp = new List<string>(matches.Count);
+            foreach (var rec in matches) outp.Add(GetPath(rec));
             return outp;
         }
 
@@ -421,43 +597,67 @@ namespace RedBeastTool.Core
             return null;
         }
 
-        // 批量解压时的小缓存（文件表按 bundle 有序，相邻文件常同 bundle；只留 2 个防内存暴涨）
+        // 批量解压时的小缓存（文件表按 bundle 有序，相邻文件常同 bundle；只留 2 个防内存暴涨）。
+        // 缓存的是压缩态 BundleFile（约 20MB/包），不是 ReadAll() 的整包解压结果（最大 448MB/包）；
+        // 每个文件只解压覆盖它的 1~2 个 chunk（256KB），状态检测不再把 LOH 撑到 GB 级。
         readonly long[] _cacheIds = new long[2];
-        readonly byte[][] _cacheData = new byte[2][];
+        readonly BundleFile[] _cacheFiles = new BundleFile[2];
 
         /// <summary>解出索引内文件。useCache=true 用于批量操作（同 bundle 多文件避免重复读盘解压）。</summary>
         public byte[] Extract(string path, Oodle oodle, bool useCache = false)
         {
             var rec = FindFile(path) ?? throw new FileNotFoundException("index 中找不到: " + path);
-            byte[] all = null;
+            BundleFile bf = null;
             if (useCache)
             {
                 for (int i = 0; i < _cacheIds.Length; i++)
-                    if (_cacheIds[i] == rec.BundleId && _cacheData[i] != null) { all = _cacheData[i]; break; }
+                    if (_cacheIds[i] == rec.BundleId && _cacheFiles[i] != null) { bf = _cacheFiles[i]; break; }
             }
-            if (all == null)
+            if (bf == null)
             {
                 var bundle = Bundles[rec.BundleId];
                 if (bundle.FilePath == null && _lightInit) ResolveBundleFile(rec.BundleId);
                 if (bundle.FilePath == null)
                     throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
-                var bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), oodle);
-                all = bf.ReadAll();
+                bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), oodle);
                 if (useCache)
                 {
-                    int slot = _cacheIds[0] == rec.BundleId ? 0 : (_cacheIds[1] == rec.BundleId ? 1 : (_cacheData[0] == null ? 0 : _cacheData[1] == null ? 1 : 0));
+                    int slot = _cacheIds[0] == rec.BundleId ? 0 : (_cacheIds[1] == rec.BundleId ? 1 : (_cacheFiles[0] == null ? 0 : _cacheFiles[1] == null ? 1 : 0));
                     _cacheIds[slot] = rec.BundleId;
-                    _cacheData[slot] = all;
+                    _cacheFiles[slot] = bf;
                 }
             }
+            return ExtractRange(bf, rec);
+        }
+
+        /// <summary>只解压覆盖 [Offset, Offset+Size) 的 chunk，逐块拷入输出。
+        /// 结果与 ReadAll() 全包解压后切片逐字节一致，但峰值内存从整包降到单 chunk。</summary>
+        static byte[] ExtractRange(BundleFile bf, IndexFileRecord rec)
+        {
             var outp = new byte[rec.Size];
-            Buffer.BlockCopy(all, rec.Offset, outp, 0, rec.Size);
+            if (rec.Size == 0) return outp;
+            int cs = bf.ChunkSize;
+            if (cs <= 0 || bf.ChunkCount <= 0) throw new IOException("bundle chunk 表异常");
+            long end = (long)rec.Offset + rec.Size;
+            int first = (int)(rec.Offset / cs);
+            int last = (int)((end - 1) / cs);
+            if (last >= bf.ChunkCount) last = bf.ChunkCount - 1;
+            for (int i = first; i <= last; i++)
+            {
+                var chunk = bf.ReadChunk(i);
+                long chunkStart = (long)i * cs;
+                long from = Math.Max(rec.Offset, chunkStart);
+                long to = Math.Min(end, chunkStart + chunk.Length);
+                if (to <= from) continue;
+                Buffer.BlockCopy(chunk, (int)(from - chunkStart),
+                                 outp, (int)(from - rec.Offset), (int)(to - from));
+            }
             return outp;
         }
 
         public void ClearExtractCache()
         {
-            for (int i = 0; i < _cacheData.Length; i++) _cacheData[i] = null;
+            for (int i = 0; i < _cacheFiles.Length; i++) _cacheFiles[i] = null;
             Array.Clear(_cacheIds);
         }
     }

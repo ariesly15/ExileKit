@@ -48,8 +48,16 @@ namespace RedBeastTool.Core
     public sealed class FileWrite
     {
         public string Path;          // 小写完整路径
-        public byte[] OldBytes;      // 当前磁盘内容（纯净存档采集用）
+        public byte[] OldBytes;      // 当前磁盘内容（纯净存档采集用）；大文件批量覆盖时为 null
         public byte[] NewBytes;
+        /// <summary>按需生成目标内容。用于还原海量文件时避免在规划阶段把全部原内容读进内存：
+        /// WriteBack2 处理到该文件所属 bundle 时才调用，用完即弃，内存峰值不随文件数累积。</summary>
+        public Func<byte[]> NewBytesFactory;
+        /// <summary>流式变换：输入为该文件在 bundle 原文中的字节，输出目标字节。
+        /// 粒子等 3.8 万文本替换文件用它替代预先生成的 NewBytes——规划阶段只存委托，
+        /// 写回时从已解压的 bundle 数据切片现改现写，峰值内存不随文件数累积。</summary>
+        public Func<byte[], byte[]> Transform;
+        public byte[] ResolveNewBytes() => NewBytesFactory != null ? NewBytesFactory() : NewBytes;
         public string FeatureId;     // 归属功能（null = 魔物显示）
         public string FeatureName;   // 预览用
         public string Summary;       // 预览摘要（单文件时具体；分组时为通用描述）

@@ -13,6 +13,11 @@ set "PROJ=ExileKit.csproj"
 set "EXE=%~dp0dist\ExileKit.exe"
 set "DLL=%~dp0dist\ExileKit.dll"
 set "DOTNET=%~dp0.tools\dotnet\dotnet.exe"
+rem  Fallback to system SDK when the bundled portable SDK is absent.
+if not exist "%DOTNET%" (
+  for /f "delims=" %%D in ('where dotnet 2^>nul') do if not exist "%DOTNET%" set "DOTNET=%%D"
+)
+if not exist "%DOTNET%" if exist "%ProgramFiles%\dotnet\dotnet.exe" set "DOTNET=%ProgramFiles%\dotnet\dotnet.exe"
 set "LOG=%~dp0.workbuddy\build.log"
 set "CFG=%~dp0dist\config.ini"
 set "CFGBAK=%~dp0.workbuddy\config.ini.bak"
@@ -72,8 +77,9 @@ pause
 exit /b 1
 
 :no_sdk
-echo [ERROR] Bundled SDK not found: "%DOTNET%"
-echo         Restore .tools\dotnet\dotnet.exe (needs .NET 8 SDK with Windows Desktop).
+echo [ERROR] .NET SDK not found.
+echo         Checked: bundled SDK, PATH, and %ProgramFiles%\dotnet\dotnet.exe
+echo         Install .NET 8 SDK with Windows Desktop support.
 pause
 exit /b 1
 

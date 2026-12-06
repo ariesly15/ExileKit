@@ -263,6 +263,8 @@ namespace RedBeastTool.Wpf
         int _manParticleLevel, _manMudLevel;
         string _manIndexHash = "";
         HashSet<string> _manSkills = new(), _manSpectres = new();
+        /// <summary>当前会话的客户端索引指纹。轻量态来自启动快照，避免为校验再读 78MB 游戏文件。</summary>
+        string _currentIndexHash;
         string ManifestPath => _session == null ? null : Path.Combine(_session.BackupRoot, GameSession.ExileKitManifestFileName);
 
         /// <summary>整体还原后清除补丁清单：客户端已回到最初状态，下次启动不该再显示待应用。</summary>
@@ -582,6 +584,13 @@ namespace RedBeastTool.Wpf
         {
             var session = _session;
             if (session == null || !session.PathsAvailable) return;
+            // 轻量启动态不为此加载整份索引（几百 MB）：保留静态 verified，
+            // 写回计划生成时仍会实测路径，不影响正确性。想恢复实测可点「重新检测客户端状态」。
+            if (session.IsLight)
+            {
+                Log.Info("技能路径核对 · 启动快照模式跳过实测（写回时会自动核对）");
+                return;
+            }
             var items = _configItems;
             if (items.Count == 0) return;
             List<(SkillItemVm item, bool ok)> results;
@@ -709,10 +718,15 @@ namespace RedBeastTool.Wpf
                     }
                 }
                 Log.Info($"补丁清单已读 · 尸体={_manNoCorpse} 粒子={_manParticleLevel} 泥人={_manMudLevel} 技能={_manSkillBlock} 灵体={_manSpectre}");
+                // 轻量态：启动快照已用 _.index.bin 的 length + mtime 做过失效判定，
+                // 绝不为一句警告去读 78MB 客户端文件，彻底保持「不读客户端文件」。
+                if (_session.IsLight) return;
                 try
                 {
+                    string fp = !string.IsNullOrEmpty(_currentIndexHash)
+                        ? _currentIndexHash : _session.IndexFingerprint();
                     if (!string.IsNullOrEmpty(_manIndexHash) && _session.PathsAvailable &&
-                        !string.Equals(_manIndexHash, _session.IndexFingerprint(), StringComparison.OrdinalIgnoreCase))
+                        !string.Equals(_manIndexHash, fp, StringComparison.OrdinalIgnoreCase))
                         Log.Warn("补丁清单的客户端版本指纹与当前不符（游戏可能已更新），建议重新应用。");
                 }
                 catch { }
@@ -728,6 +742,18 @@ namespace RedBeastTool.Wpf
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(mp));
+                // 合并写入：保留文件里已有的 snapshot 等节点，只更新 features / writtenAt / indexHash。
+                // 早期版本是整体重写，会把启动快照一起抹掉。
+                System.Text.Json.Nodes.JsonObject root;
+                try
+                {
+                    root = File.Exists(mp)
+                        ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(mp)) as System.Text.Json.Nodes.JsonObject
+                          ?? new System.Text.Json.Nodes.JsonObject()
+                        : new System.Text.Json.Nodes.JsonObject();
+                }
+                catch { root = new System.Text.Json.Nodes.JsonObject(); }
+
                 var f = new System.Text.Json.Nodes.JsonObject
                 {
                     ["nocorpse"] = _uiNoCorpse,
@@ -739,15 +765,19 @@ namespace RedBeastTool.Wpf
                     ["selectedskills"] = new System.Text.Json.Nodes.JsonArray(_selectedSkills.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray()),
                     ["selectedspectres"] = new System.Text.Json.Nodes.JsonArray(_selectedSpectres.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray()),
                 };
-                var obj = new System.Text.Json.Nodes.JsonObject
+                root["version"] = StartupSnapshot.CurrentVersion;
+                root["writtenAt"] = DateTime.Now.ToString("o");
+                root["features"] = f;
+                try
                 {
-                    ["version"] = 1,
-                    ["writtenAt"] = DateTime.Now.ToString("o"),
-                    ["features"] = f,
-                };
-                try { obj["indexHash"] = _session.IndexFingerprint(); } catch { }
+                    string fp = _session.IndexFingerprint();
+                    root["indexHash"] = fp;
+                    _currentIndexHash = fp;   // 写回后 index 已变化，同步给启动快照
+                }
+                catch { }
                 string tmp = mp + ".tmp";
-                File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+                    new UTF8Encoding(false));
                 File.Move(tmp, mp, overwrite: true);
                 _manNoCorpse = _uiNoCorpse; _manParticleLevel = _uiParticleLevel; _manMudLevel = _uiMudLevel;
                 _manSkillBlock = _uiSkillBlock; _manSpectre = _uiSpectre; _manBossProtect = _uiBossProtect;
@@ -921,7 +951,8 @@ namespace RedBeastTool.Wpf
             }
         }
 
-        async Task LoadAsync(string dir = null)
+        /// <summary>加载客户端。forceFull=true 时忽略启动快照，重新完整检测并重建快照。返回是否成功。</summary>
+        async Task<bool> LoadAsync(string dir = null, bool forceFull = false)
         {
             var gameDir = dir ?? _cfgGameDir;
             if (string.IsNullOrWhiteSpace(gameDir))
@@ -930,18 +961,38 @@ namespace RedBeastTool.Wpf
                 SetBusy(false);
                 SetStatus("");
                 ShowEmptyHint("尚未加载数据。\n点菜单「加载游戏目录」选择流放之路客户端目录后开始。");
-                return;
+                return false;
             }
             try
             {
                 SetBusy(true, "正在加载客户端数据…");
-                Log.Info($"开始解析客户端 · {gameDir}");
+                Log.Info($"开始加载客户端数据 · {gameDir}");
                 var sw = Stopwatch.StartNew();
                 // 资料库必须在 Attach 前就绪：共享同一 Task，杜绝后台读半初始化字典
                 await LoadCatalogAsync();
-                var session = await Task.Run(() => new GameSession(gameDir));
-                var catalog = _catalog;   // UI 线程取值，后台只读局部副本
-                await Task.Run(() => BeastsCatalog.Attach(session.Rows, catalog));
+
+                // 启动快照：命中则完全不读取客户端文件（只比对 index 元数据），
+                // 魔物清单与画面增强状态都从补丁清单的 snapshot 节点恢复。
+                string manifestPath = StartupSnapshotStore.ManifestPath(gameDir);
+                StartupSnapshot snap = forceFull ? null : StartupSnapshotStore.TryLoad(manifestPath, gameDir);
+                GameSession session;
+                Task<PatchStateResult> probeTask = null;
+
+                if (snap != null)
+                {
+                    session = GameSession.FromSnapshot(gameDir, snap);
+                    _currentIndexHash = snap.IndexHash;
+                    Log.Info($"启动快照命中 · {snap.Rows.Count} 行 · env {snap.EnvFiles.Count} 个 · 未读取客户端文件");
+                }
+                else
+                {
+                    // 未命中（首次运行 / 客户端已变化 / 手动重新检测）：完整解析索引 + 子进程状态检测。
+                    // 两份索引各自解析（墙钟时间基本重叠），子进程结束即退出，堆段随进程销毁。
+                    probeTask = StartPatchStateProbeAsync(gameDir, _uiMinimapColor);
+                    session = await Task.Run(() => new GameSession(gameDir));
+                    var catalog = _catalog;   // UI 线程取值，后台只读局部副本
+                    await Task.Run(() => BeastsCatalog.Attach(session.Rows, catalog));
+                }
                 _session = session;
                 // 只读备份目录里本软件上次写回的补丁清单（秒读，不扫描客户端），作为待应用比对基准
                 LoadManifest();
@@ -951,17 +1002,27 @@ namespace RedBeastTool.Wpf
                 int firstBorn = _all.Count(x => x.IsFirstBorn);
                 Log.Info($"初子识别 · {firstBorn}/4" +
                          (firstBorn == 4 ? "" : " · 未全部命中，请检查客户端 MonsterVarieties 关联"));
-                Log.Info($"解析完成 · {session.Rows.Count} 行 · 红 {_all.Count(x => x.Source.BeastType == "red")} · " +
-                         $"黄 {_all.Count(x => x.Source.BeastType == "yellow")} · 价格 {session.Rows.Count(x => x.HasPrice)} · {sw.ElapsedMilliseconds}ms");
+                Log.Info($"{(snap != null ? "快照恢复完成" : "解析完成")} · {session.Rows.Count} 行 · 红 {_all.Count(x => x.Source.BeastType == "red")} · " +
+                         $"黄 {_all.Count(x => x.Source.BeastType == "yellow")} · {sw.ElapsedMilliseconds}ms");
                 _diskShown = session.Rows.ToDictionary(r => r.Row, r => r.Shown); // 磁盘勾选快照（改动比对基准）
                 SetStatus("");
                 DirText.Text = $"客户端目录: {gameDir}";
-                // 先检测补丁状态再撤 loading：检测要扫 1400+ 个 env 文件（约 2 秒），
-                // 否则界面先恢复可操作、画面增强开关还是默认关闭，2 秒后才跳成真实值。
-                SetBusy(true, "正在检测客户端状态…");
-                await InitPatchStateAsync(gameDir);
+
+                if (snap != null)
+                {
+                    RestoreFromSnapshot(snap);
+                }
+                else
+                {
+                    // 先检测补丁状态再撤 loading：检测要扫 1400+ 个 env 文件（约 2 秒），
+                    // 否则界面先恢复可操作、画面增强开关还是默认关闭，2 秒后才跳成真实值。
+                    SetBusy(true, "正在检测客户端状态…");
+                    await InitPatchStateAsync(gameDir, probeTask);
+                    SaveStartupSnapshot();   // 完整检测后落盘，下次启动直接命中
+                }
                 SetBusy(false);
                 _ = RefreshPricesAsync(true); // 静默拉行情：缓存新鲜则零请求，否则一次条件请求（304 也走缓存）
+                return true;
             }
             catch (Exception ex)
             {
@@ -971,7 +1032,78 @@ namespace RedBeastTool.Wpf
                 Log.Error("客户端解析失败（dir=" + (dir ?? _cfgGameDir) + "）", ex);
                 ShowResult(false, "加载失败：" + ex.Message +
                                   "\n\n请确认所选目录是流放之路客户端（含 Bundles2\\_.index.bin）。");
+                return false;
             }
+        }
+
+        /// <summary>从启动快照恢复画面增强三项状态与待应用基准，不触碰客户端文件。</summary>
+        void RestoreFromSnapshot(StartupSnapshot s)
+        {
+            _envFiles = new List<string>(s.EnvFiles ?? new List<string>());
+            _affFiles = new List<string>(s.AffFiles ?? new List<string>());
+            _diskMinimap = s.Minimap;
+            _diskMinimapColor = string.IsNullOrEmpty(s.MinimapColor) ? _uiMinimapColor : s.MinimapColor;
+            _minimapNeedsRepair = s.MinimapNeedsRepair;
+            _diskFog = s.Fog;
+            _diskViewOn = s.ViewOn;
+            _diskViewMult = s.ViewMult;
+            _diskViewRaw = s.ViewRaw;
+            InitStoreBaseline(_session.GameDir, s.IndexHash);
+            EchoPatchUi();
+            RefreshPendingUi();
+            Log.Info($"补丁状态（启动快照） · 小地图={_diskMinimap}({_diskMinimapColor}) · 去雾={_diskFog} · " +
+                     $"视距={(_diskViewOn ? "×" + _diskViewRaw.ToString("0.##") : "关")}");
+        }
+
+        /// <summary>PatchStore 版本基线：客户端 index 指纹变了就作废旧纯净内容。</summary>
+        void InitStoreBaseline(string gameDir, string fp)
+        {
+            _store = PatchStore.Load();
+            if (!_store.IsForGame(gameDir, fp))
+                _store = new PatchStore { GameDir = gameDir, IndexHash = fp ?? "" };
+        }
+
+        /// <summary>把当前会话的魔物清单与画面增强状态写进补丁清单的 snapshot 节点。</summary>
+        void SaveStartupSnapshot()
+        {
+            string mp = ManifestPath;
+            if (mp == null || _session == null) return;
+            try
+            {
+                var s = new StartupSnapshot
+                {
+                    GameDir = _session.GameDir,
+                    IndexHash = _currentIndexHash ?? "",
+                    PathsAvailable = _session.PathsAvailable,
+                    BestiaryPath = _session.BestiaryPath ?? "",
+                    BestiaryBytesBase64 = _session.BestiaryBytes == null
+                        ? "" : Convert.ToBase64String(_session.BestiaryBytes),
+                    BestiaryRowSize = _session.BestiaryRowSize,
+                    BestiaryToggleOffset = _session.BestiaryToggleOffset,
+                    EnvFiles = new List<string>(_envFiles),
+                    AffFiles = new List<string>(_affFiles),
+                    Minimap = _diskMinimap,
+                    MinimapColor = _diskMinimapColor ?? "purple",
+                    MinimapNeedsRepair = _minimapNeedsRepair,
+                    Fog = _diskFog,
+                    ViewOn = _diskViewOn,
+                    ViewMult = _diskViewMult,
+                    ViewRaw = _diskViewRaw,
+                    WrittenAt = DateTime.Now.ToString("o"),
+                };
+                foreach (var r in _session.Rows)
+                    s.Rows.Add(new SnapshotRow
+                    {
+                        Row = r.Row, Name = r.Name ?? "", MonsterId = r.MonsterId ?? "",
+                        Shown = r.Shown, MvKey = r.MvKey, IconBase = r.IconBase ?? "",
+                        BeastType = r.BeastType ?? "normal", Use = r.Use ?? "", NameEn = r.NameEn ?? "",
+                    });
+                StartupSnapshotStore.Stamp(_session.GameDir, s);
+                StartupSnapshotStore.Write(mp, s);
+                Log.Info($"启动快照已写入 · {s.Rows.Count} 行 · env {s.EnvFiles.Count} 个 · " +
+                         $"小地图={s.Minimap} · 去雾={s.Fog} · 视距={(s.ViewOn ? "×" + s.ViewMult : "关")}");
+            }
+            catch (Exception ex) { Log.Warn("写入启动快照失败：" + ex.Message); }
         }
 
         void RebuildVm()
@@ -1291,6 +1423,27 @@ namespace RedBeastTool.Wpf
             await LoadAsync(gameDir);
         }
 
+        /// <summary>手动重新检测：丢弃启动快照，完整解析客户端并重建快照。
+        /// 用于游戏更新 / 其它工具改过客户端后恢复正确状态。</summary>
+        private async void BtnRescan_Click(object sender, RoutedEventArgs e)
+        {
+            if (_session == null) return;
+            try
+            {
+                BtnRescan.IsEnabled = false;
+                string mp = ManifestPath;
+                if (mp != null) StartupSnapshotStore.Remove(mp);
+                if (await LoadAsync(null, forceFull: true))
+                    ShowResult(true, "已重新检测客户端状态并刷新启动快照。\n下次启动仍会直接读取缓存，不再解析客户端。");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("重新检测客户端状态失败", ex);
+                ShowResult(false, "重新检测失败：" + ex.Message);
+            }
+            finally { if (BtnRescan != null) BtnRescan.IsEnabled = true; }
+        }
+
         /// <summary>允许选到上一层目录（如 WeGameApps），自动向下找一级。</summary>
         static string ResolveGameDir(string dir)
         {
@@ -1468,38 +1621,151 @@ namespace RedBeastTool.Wpf
         }
 
         // ---------- 状态检测 / 回显 ----------
-        async Task InitPatchStateAsync(string gameDir)
+        /// <summary>并行启动无窗口检测子进程。主进程自身解析索引的同时，子进程完成
+        /// env/aff 枚举与补丁状态判定；子进程退出后其 LOH 段随进程销毁，主进程不再
+        /// 经历 1466 次文件提取与堆段扩张。任何失败返回 null，回退进程内检测。</summary>
+        ProcessStartInfo MakeProbePsi(string fileName, string dll, string[] args)
         {
-            _store = PatchStore.Load();
-            // 版本基线：目录相同但客户端 index 指纹变了（游戏更新），旧纯净内容必须作废，
-            // 否则关闭补丁时会把上一版客户端的文件写进新版。指纹读取失败时按兼容处理（仅比目录）。
-            string fp = null;
-            try { fp = _session.IndexFingerprint(); }
-            catch (Exception ex) { Log.Warn("读取客户端索引指纹失败：" + ex.Message); }
-            if (!_store.IsForGame(gameDir, fp))
-                _store = new PatchStore { GameDir = gameDir, IndexHash = fp ?? "" };
+            var psi = new ProcessStartInfo(fileName)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = _exeDir,
+            };
+            if (dll != null) psi.ArgumentList.Add(dll);
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            return psi;
+        }
 
+        async Task<PatchStateResult> WaitProbe(ProcessStartInfo psi, string outPath)
+        {
+            using var p = Process.Start(psi);
+            if (p == null) return null;
+            var exitTask = p.WaitForExitAsync();
+            if (await Task.WhenAny(exitTask, Task.Delay(30000)) != exitTask)
+            {
+                try { p.Kill(true); } catch { }
+                return null;
+            }
+            await exitTask;
+            if (!File.Exists(outPath)) return null;
+            string text = await File.ReadAllTextAsync(outPath);
+            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
+            try { File.Delete(outPath); } catch { }
+            if (p.ExitCode != 0) return null;
+            return JsonSerializer.Deserialize<PatchStateResult>(text);
+        }
+
+        async Task<PatchStateResult> StartPatchStateProbeAsync(string gameDir, string color)
+        {
+            string outPath = Path.Combine(Path.GetTempPath(),
+                $"exilekit_probe_{Guid.NewGuid():N}.json");
+            string[] args = { PatchStateProbe.Arg, gameDir, outPath,
+                              string.IsNullOrEmpty(color) ? "purple" : color };
+            // 1) apphost：用户双击 exe 时主进程已提权，子进程继承令牌，直接可用。
             try
             {
-                if (_session.PathsAvailable)
+                string exe = Path.Combine(_exeDir, "ExileKit.exe");
+                if (File.Exists(exe))
                 {
-                    _envFiles = await Task.Run(() => _session.FindFiles(Patches.PatEnv));
-                    _affFiles = await Task.Run(() => _session.FindFiles(Patches.PatAffliction));
-                }
-                else
-                {
-                    Log.Warn("索引路径段解析失败，画面增强功能不可用");
-                    _envFiles.Clear();
-                    _affFiles.Clear();
+                    var r = await WaitProbe(MakeProbePsi(exe, null, args), outPath);
+                    if (r != null && r.Ok) return r;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) { Log.Warn("apphost 检测子进程不可用：" + ex.Message); }
+
+            // 2) 未提权环境下 apphost 的 requireAdministrator 清单会被 CreateProcess 拒绝；
+            //    退回 dotnet 宿主运行同一 dll（dotnet.exe 无提权清单），A 仍然生效。
+            try
             {
-                Log.Error("画面增强文件枚举失败", ex);
+                string dll = Path.Combine(_exeDir, "ExileKit.dll");
+                if (File.Exists(dll))
+                {
+                    var r = await WaitProbe(MakeProbePsi("dotnet", dll, args), outPath);
+                    if (r != null && r.Ok) return r;
+                }
             }
-            await DetectPatchStatesAsync();
+            catch (Exception ex) { Log.Warn("dotnet 宿主检测子进程不可用：" + ex.Message); }
+
+            try { File.Delete(outPath); } catch { }
+            Log.Warn("检测子进程均未成功，回退进程内检测");
+            return null;
+        }
+
+        async Task InitPatchStateAsync(string gameDir, Task<PatchStateResult> probeTask)
+        {
+            PatchStateResult probe = null;
+            try { if (probeTask != null) probe = await probeTask; }
+            catch (Exception ex) { Log.Warn("等待状态检测子进程失败：" + ex.Message); }
+
+            // 版本基线：目录相同但客户端 index 指纹变了（游戏更新），旧纯净内容必须作废，
+            // 否则关闭补丁时会把上一版客户端的文件写进新版。子进程已顺带算出指纹，省一次 78MB 读盘。
+            string fp = probe != null && probe.Ok && !string.IsNullOrEmpty(probe.Fingerprint)
+                ? probe.Fingerprint : null;
+            if (fp == null)
+            {
+                try { fp = _session.IndexFingerprint(); }
+                catch (Exception ex) { Log.Warn("读取客户端索引指纹失败：" + ex.Message); }
+            }
+            _currentIndexHash = fp;   // 供启动快照与补丁清单指纹校验复用
+            InitStoreBaseline(gameDir, fp);
+
+            if (probe != null && probe.Ok)
+            {
+                _envFiles = probe.EnvFiles ?? new List<string>();
+                _affFiles = probe.AffFiles ?? new List<string>();
+                _diskMinimap = probe.Minimap;
+                _diskFog = probe.Fog;
+                _diskViewOn = probe.ViewOn;
+                _diskViewMult = probe.ViewMult;
+                _diskViewRaw = probe.ViewRaw;
+                _diskMinimapColor = probe.MinimapColor ?? _uiMinimapColor;
+                _minimapNeedsRepair = probe.NeedsMinimapRepair;
+                if (!probe.PathsAvailable)
+                    Log.Warn("索引路径段解析失败，画面增强功能不可用");
+                foreach (var w in probe.Warnings ?? new List<string>()) Log.Warn(w);
+                Log.Info($"补丁状态检测（子进程 {probe.ElapsedMs}ms） · 小地图={_diskMinimap}({_diskMinimapColor})" +
+                         $" · 去雾={_diskFog} · 视距={(_diskViewOn ? "×" + _diskViewRaw.ToString("0.##") : "关")}");
+            }
+            else
+            {
+                // 子进程不可用/失败：保留原来的进程内检测路径（此时 B 的按 chunk 解压仍生效）。
+                if (probe != null) Log.Warn("子进程状态检测未成功：" + probe.Error);
+                try
+                {
+                    if (_session.PathsAvailable)
+                    {
+                        // 分组版：同 bundle 文件连续，2 槽缓存命中。B 之后缓存的是压缩态
+                        // BundleFile（约 18MB），每文件只解压覆盖它的 chunk，不再整包 448MB。
+                        _envFiles = await Task.Run(() => _session.FindFilesGrouped(Patches.PatEnv));
+                        _affFiles = await Task.Run(() => _session.FindFilesGrouped(Patches.PatAffliction));
+                    }
+                    else
+                    {
+                        Log.Warn("索引路径段解析失败，画面增强功能不可用");
+                        _envFiles.Clear();
+                        _affFiles.Clear();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("画面增强文件枚举失败", ex);
+                }
+                await DetectPatchStatesAsync();
+            }
             EchoPatchUi();
             RefreshPendingUi();
+            // 索引解析期（路径段解压）会留下几份百 MB 级临时大数组；后台做一次 LOH
+            // 压缩 GC 即可。子进程方案下主进程已无 GB 级解压垃圾，不再需要反复压缩
+            // （实测多次压缩反而让 GC 多提交段）。
+            _ = Task.Run(() =>
+            {
+                _session?.ClearAllExtractCaches();
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                    System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Forced, true, true);
+                GC.WaitForPendingFinalizers();
+            });
         }
 
         async Task DetectPatchStatesAsync()
@@ -1768,6 +2034,7 @@ namespace RedBeastTool.Wpf
                     Corpse = _uiNoCorpse,
                     ParticleLevel = _uiParticleLevel,
                     MudLevel = _uiMudLevel,
+                    PrevMudLevel = _manMudLevel,
                     SkillBlock = _uiSkillBlock,
                     SpectreBlock = _uiSpectre,
                     BossProtect = _uiBossProtect,
@@ -1996,6 +2263,21 @@ namespace RedBeastTool.Wpf
         private async void BtnApplyTop_Click(object sender, RoutedEventArgs e)
         {
             if (_session == null) return;
+            // 轻量启动态：首次「应用」才按需载入客户端索引（约 5 秒 / 几百 MB）。
+            // 先给 feedback，避免用户以为点按钮没反应。
+            if (_session.IsLight)
+            {
+                SetBusy(true, "首次应用：正在载入客户端索引…");
+                try { await Task.Run(() => _session.EnsureFull()); }
+                catch (Exception ex)
+                {
+                    SetBusy(false);
+                    Log.Error("载入客户端索引失败", ex);
+                    ShowResult(false, "载入客户端索引失败：" + ex.Message);
+                    return;
+                }
+                finally { SetBusy(false); }
+            }
             // 性能补丁要扫描成千上万个客户端文件：先给全窗进度反馈，再出预览。
             bool perf = PerfPending();
             if (perf) ShowWriteBusy("正在扫描性能补丁文件…");
@@ -2062,7 +2344,9 @@ namespace RedBeastTool.Wpf
                 var writes = _planWrites;
                 // 重压缩阶段没有逐文件回调（WriteBack2 内部事务），按阶段推进度 + 日志
                 PerfProgress(20, "Oodle 重压缩中，请勿关闭软件…");
-                string bdir = await Task.Run(() => _session.WriteBack2(writes, forceBackup));
+                string bdir = await Task.Run(() => _session.WriteBack2(writes, forceBackup,
+                    (done, total) => PerfProgress(20 + (int)(65.0 * done / Math.Max(1, total)),
+                        $"Oodle 重压缩中 · bundle {done}/{total} · 请勿关闭软件")));
                 PerfProgress(90, "写回完成 · 正在记录补丁状态");
 
                 // 纯净存档：首次打补丁时记下原始内容；还原后移除存档
@@ -2095,8 +2379,13 @@ namespace RedBeastTool.Wpf
                     _diskViewMult = _uiViewDist;
                     _diskViewRaw = _uiViewDist;
                 }
+                // 客户端已被改写：重建启动快照，否则下次启动会读到过期状态或触发误回退。
+                SaveStartupSnapshot();
                 sw.Stop();
                 PerfProgress(100, "全部完成");
+                // 写回成功后释放计划对象（此前 18 万条 FileWrite 会一直驻留到下次规划）；
+                // 失败时保留，便于用户排查后重试。
+                _planWrites = [];
                 Log.Info($"写回完成 · {writes.Count} 个文件 · 原版备份={bdir} · 强制备份={forceBackup} · {sw.ElapsedMilliseconds}ms");
                 HideWriteBusy();
                 ShowResult(true,

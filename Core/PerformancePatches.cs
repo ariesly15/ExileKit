@@ -161,6 +161,7 @@ namespace RedBeastTool.Core
         {
             public bool Corpse, SkillBlock, SpectreBlock, BossProtect = true;
             public int ParticleLevel, MudLevel;   // 0 = 关闭
+            public int PrevMudLevel;              // 上次已应用的泥人档位（manifest），用于判断是否需要还原 DDS 占位
             public HashSet<string> SelectedSkillIds = [], SelectedSpectreIds = [];
             public Action<int, string> Progress;   // (百分比, 当前文件) 用于写入反馈遮罩
         }
@@ -170,6 +171,16 @@ namespace RedBeastTool.Core
         {
             public string Path = "";
             public byte[] Bytes = [];
+            /// <summary>目标字节按需生成（还原海量文件时用）。非空时不预先分配 Bytes。</summary>
+            public Func<byte[]> Factory;
+            /// <summary>批量覆盖类文件（如 DDS 占位）：不读原内容、不入纯净存档、不做逐文件比对。</summary>
+            public bool Bulk;
+            /// <summary>流式变换委托：输入 bundle 原文字节，输出目标字节。非空时不预先生成 Bytes。</summary>
+            public Func<byte[], byte[]> Transform;
+            /// <summary>性能补丁目标：内容已由 Base()/Cur() 从纯净内容重建，幂等且不依赖现状存档。
+            /// emit 阶段无需再 ExtractFile 做逐文件比对——粒子等 3.8 万文件散落各 bundle，
+            /// 重复解压会耗时 136 秒并把 LOH 推到 14GB。还原走 __POE_Tools_Backup 整包备份。</summary>
+            public bool NoCompare;
             public HashSet<string> FeatureIds = new(StringComparer.OrdinalIgnoreCase);
             public List<string> Names = [];
             public List<string> Summaries = [];
@@ -184,7 +195,10 @@ namespace RedBeastTool.Core
         static byte[] Base(GameSession session, PatchStore store, string path)
         {
             if (store.TryGetPristine(path, out var p)) return p;
-            return session.ExtractPristine(path) ?? session.ExtractFile(path, useCache: true);
+            // 直接从当前客户端索引解：备份索引只有首次打补丁时的 6 个 bundle，
+            // 对 3.8 万个粒子文件逐个 ExtractPristine 会反复尝试解压不存在的 bundle，
+            // 实测把规划阶段从 10s 拖到 60s、内存冲到 15GB。当前内容即补丁基准。
+            return session.ExtractFile(path, useCache: true);
         }
 
         static bool IsPerfManaged(string p)
@@ -220,13 +234,51 @@ namespace RedBeastTool.Core
                 }
                 else targets[key] = new Target
                 {
-                    Path = path, Bytes = data,
+                    Path = path, Bytes = data, NoCompare = true,
                     FeatureIds = [fid], Names = [fname], Summaries = [summary],
                 };
             }
             // 读取累积目标（同一文件后一个功能在前一个基础上改），没有则回退到纯净内容
             byte[] Cur(string path)
                 => targets.TryGetValue(path.ToLowerInvariant(), out var t) ? t.Bytes : Base(session, store, path);
+
+            // 流式变换：规划阶段只登记「输入原文→目标字节」的委托，不生成/持有内容。
+            // 写回时从已解压的 bundle 里取出该文件原文切片，现改现写，用完即弃。
+            // 仅用于互不依赖的功能（粒子文件只被 BuildParticle 处理）。
+            void PutTransform(string path, Func<byte[], byte[]> transform, string fid, string fname, string summary)
+            {
+                string key = path.ToLowerInvariant();
+                if (targets.TryGetValue(key, out var t))
+                {
+                    t.Transform = transform; t.Bytes = []; t.NoCompare = true; t.FeatureIds.Add(fid);
+                    if (!t.Names.Contains(fname)) t.Names.Add(fname);
+                    t.Summaries.Add(summary);
+                }
+                else targets[key] = new Target
+                {
+                    Path = path, Transform = transform, Bytes = [], NoCompare = true,
+                    FeatureIds = [fid], Names = [fname], Summaries = [summary],
+                };
+            }
+
+            // 批量覆盖：整文件替换为固定字节（如 DDS → 占位图）。与 Put 的区别是标记 Bulk，
+            // 后续统一写回时不读原内容、不做逐文件比对——原内容总量可达 96GB，逐文件读会
+            // 直接撑爆内存（实测 20GB+）。真正的替换在 WriteBack2 按 bundle 流式完成。
+            void PutBulk(string path, byte[] data, string fid, string fname, string summary)
+            {
+                string key = path.ToLowerInvariant();
+                if (targets.TryGetValue(key, out var t))
+                {
+                    t.Bytes = data; t.Bulk = true; t.Factory = null; t.FeatureIds.Add(fid);
+                    if (!t.Names.Contains(fname)) t.Names.Add(fname);
+                    t.Summaries.Add(summary);
+                }
+                else targets[key] = new Target
+                {
+                    Path = path, Bytes = data, Bulk = true,
+                    FeatureIds = [fid], Names = [fname], Summaries = [summary],
+                };
+            }
 
             int step = 0, total = 6;
             void Prog(string msg) => opt.Progress?.Invoke(Math.Min(95, ++step * 100 / total), msg);
@@ -242,13 +294,13 @@ namespace RedBeastTool.Core
             if (opt.ParticleLevel > 0)
             {
                 Prog("扫描粒子文件…");
-                BuildParticle(session, store, opt.ParticleLevel, Put, Cur, opt.Progress);
+                BuildParticle(session, store, opt.ParticleLevel, PutTransform, opt.Progress);
             }
 
             if (opt.MudLevel > 0)
             {
                 Prog("生成泥人补丁…");
-                BuildMud(session, store, opt.MudLevel, Put, Cur, opt.Progress);
+                BuildMud(session, store, opt.MudLevel, opt.PrevMudLevel, Put, PutBulk, Cur, opt.Progress);
             }
 
             if (opt.SkillBlock)
@@ -265,6 +317,27 @@ namespace RedBeastTool.Core
                     ["ParticleEffects", "SoundEvents"], Put, Cur);
             }
 
+            // 泥人中/高档 → 关闭/低档：DDS 占位需要批量还原为原版。
+            // 这些文件不进 patchstore（96GB 原内容存不下），因此走独立分支：用工厂延迟从备份
+            // bundle 解出原内容，WriteBack2 按 bundle 流式处理，内存峰值不随文件数增长。
+            if (opt.PrevMudLevel >= MudMedium && opt.MudLevel < MudMedium)
+            {
+                Prog("还原贴图占位…");
+                foreach (var path in session.FindFiles(DdsPath))
+                {
+                    string key = path.ToLowerInvariant();
+                    if (targets.ContainsKey(key)) continue;
+                    targets[key] = new Target
+                    {
+                        Path = path,
+                        Factory = () => session.ExtractPristine(path),
+                        Bulk = true,
+                        FeatureIds = [IdRestore], Names = ["还原为纯净内容"],
+                        Summaries = ["撤销贴图占位"],
+                    };
+                }
+            }
+
             opt.Progress?.Invoke(96, "比对客户端现状…");
 
             // 曾打过补丁、但这次目标里不再需要的文件 → 还原为纯净内容
@@ -273,8 +346,8 @@ namespace RedBeastTool.Core
             foreach (var path in pristinePaths)
             {
                 done++;
-                if (done % 500 == 0)
-                    opt.Progress?.Invoke(Math.Min(97, 96 + done / Math.Max(1, pristinePaths.Count)), "比对 " + done + "/" + pristinePaths.Count);
+                if (done % 500 == 0 || done == pristinePaths.Count)
+                    opt.Progress?.Invoke(96 + (int)(100.0 * done / Math.Max(1, pristinePaths.Count)), "比对 " + done + "/" + pristinePaths.Count);
                 if (!IsPerfManaged(path) || targets.ContainsKey(path)) continue;
                 if (!store.TryGetPristine(path, out var pristine)) continue;
                 byte[] current;
@@ -288,22 +361,86 @@ namespace RedBeastTool.Core
                 restored++;
             }
 
-            // 统一发出写回：现状 == 目标则不写
+            // 统一发出写回：现状 == 目标则不写。
+            // 两类文件分开处理：
+            //  - 批量覆盖（DDS 占位）：目标字节固定且与原文无关，不读原内容、不做逐文件比对。
+            //    原内容合计 96GB，逐文件读进内存会直接撑爆；替换在 WriteBack2 按 bundle 流式完成。
+            //  - 普通文件：保留现状比对与 OldBytes 采集，维持精确预览/幂等。
+            int emitDone = 0, emitTotal = targets.Count;
             foreach (var kv in targets)
             {
                 var t = kv.Value;
-                byte[] current;
-                try { current = session.ExtractFile(t.Path, useCache: true); } catch { continue; }
-                if (current.Length == t.Bytes.Length && current.SequenceEqual(t.Bytes)) continue;
                 bool pureRestore = t.FeatureIds.Count == 1 && t.FeatureIds.Contains(IdRestore);
-                local.Add(new FileWrite
+                string featureId = pureRestore ? IdRestore : string.Join("+", t.FeatureIds.Where(x => x != IdRestore));
+                string featureName = string.Join(" / ", t.Names.Distinct());
+                string summary = string.Join("；", t.Summaries.Distinct());
+
+                if (t.Bulk)
                 {
-                    Path = t.Path, NewBytes = t.Bytes, OldBytes = current,
-                    FeatureId = pureRestore ? IdRestore : string.Join("+", t.FeatureIds.Where(x => x != IdRestore)),
-                    FeatureName = string.Join(" / ", t.Names.Distinct()),
-                    Summary = string.Join("；", t.Summaries.Distinct()),
-                    IsRestore = pureRestore,
-                });
+                    local.Add(new FileWrite
+                    {
+                        Path = t.Path,
+                        NewBytes = t.Factory == null ? t.Bytes : null,
+                        NewBytesFactory = t.Factory,
+                        OldBytes = null,   // 不存档：原始内容已从 __POE_Tools_Backup 整包备份
+                        FeatureId = featureId, FeatureName = featureName,
+                        Summary = summary, IsRestore = pureRestore,
+                    });
+                }
+                else
+                {
+                    // 还原类文件（Factory 非空）：目标内容从备份按需解出，只读一次；
+                    // 这类文件同样不做逐文件现状比对——备份内容本身就是基准，重复写幂等。
+                    if (t.Factory != null)
+                    {
+                        local.Add(new FileWrite
+                        {
+                            Path = t.Path,
+                            NewBytesFactory = t.Factory, OldBytes = null,
+                            FeatureId = featureId, FeatureName = featureName,
+                            Summary = summary, IsRestore = true,
+                        });
+                    }
+                    else if (t.Transform != null)
+                    {
+                        // 流式变换：规划阶段不生成目标字节，写回时从 bundle 原文切片现改现写。
+                        // 粒子 3.8 万个文件走这里，规划内存不再随文件数累积。
+                        local.Add(new FileWrite
+                        {
+                            Path = t.Path, Transform = t.Transform, OldBytes = null,
+                            FeatureId = featureId, FeatureName = featureName,
+                            Summary = summary, IsRestore = pureRestore,
+                        });
+                    }
+                    else if (t.NoCompare)
+                    {
+                        // 性能补丁目标：内容已由 Base() 从纯净内容重建，无需再读现状比对。
+                        // 这些文件散落各 bundle，逐文件 ExtractFile 会整包重复解压。
+                        // 还原靠整包备份。
+                        local.Add(new FileWrite
+                        {
+                            Path = t.Path, NewBytes = t.Bytes, OldBytes = null,
+                            FeatureId = featureId, FeatureName = featureName,
+                            Summary = summary, IsRestore = pureRestore,
+                        });
+                    }
+                    else
+                    {
+                        byte[] current;
+                        try { current = session.ExtractFile(t.Path, useCache: true); }
+                        catch { continue; }
+                        if (current.Length == t.Bytes.Length && current.SequenceEqual(t.Bytes)) continue;
+                        local.Add(new FileWrite
+                        {
+                            Path = t.Path, NewBytes = t.Bytes, OldBytes = current,
+                            FeatureId = featureId, FeatureName = featureName,
+                            Summary = summary, IsRestore = pureRestore,
+                        });
+                    }
+                }
+                if (++emitDone % 2000 == 0)
+                    opt.Progress?.Invoke(Math.Min(99, 97 + emitDone * 2 / Math.Max(1, emitTotal)),
+                        "生成写回 " + emitDone + "/" + emitTotal);
             }
 
             opt.Progress?.Invoke(99, "准备完成");
@@ -352,32 +489,41 @@ namespace RedBeastTool.Core
         }
 
         // —— 粒子数量：把 particles_per_second 数值封顶 —— 
+        // 3.8 万个文件的目标内容改为流式变换：规划阶段只登记 cap 规则，真正解码/替换/编码
+        // 推迟到 WriteBack2 从 bundle 原文切片现改现写。避免 3.8 万个目标字节常驻堆（约 3.8GB）。
         static void BuildParticle(GameSession session, PatchStore store, int level,
-            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur,
+            Action<string, Func<byte[], byte[]>, string, string, string> putTransform,
             Action<int, string> progress)
         {
             int cap = level == 1 ? ParticleCapLight : level == 2 ? ParticleCapHeavy : level == 3 ? ParticleCapAll : -1;
-            var files = session.FindFiles(PetPath);
+            var files = session.FindFilesGrouped(PetPath);
             int done = 0;
+
+            // 同一份变换委托被 3.8 万个文件共享：纯函数、无状态，可安全并行调用。
+            Func<byte[], byte[]> transform = original =>
+            {
+                var (text, utf16, bom) = Patches.DecodeAuto(original);
+                string result = text;
+                if (cap >= 0)
+                {
+                    result = ParticlesPerSecondRx.Replace(text, m =>
+                    {
+                        if (!double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out var v)) return m.Value;
+                        if (v <= cap) return m.Value;
+                        return m.Value.Substring(0, m.Groups[1].Index - m.Index) + cap;
+                    });
+                }
+                return Patches.EncodeText(result, utf16, bom);
+            };
+
             foreach (var path in files)
             {
                 done++;
                 if (done % 200 == 0) progress?.Invoke(Math.Min(95, done * 90 / Math.Max(1, files.Count)), "粒子 " + done + "/" + files.Count);
                 try
                 {
-                    var (text, utf16, bom) = Patches.DecodeAuto(cur(path));
-                    string result = text;
-                    if (cap >= 0)
-                    {
-                        result = ParticlesPerSecondRx.Replace(text, m =>
-                        {
-                            if (!double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
-                                    System.Globalization.CultureInfo.InvariantCulture, out var v)) return m.Value;
-                            if (v <= cap) return m.Value;
-                            return m.Value.Substring(0, m.Groups[1].Index - m.Index) + cap;
-                        });
-                    }
-                    put(path, Patches.EncodeText(result, utf16, bom), IdParticle, "粒子效果数量",
+                    putTransform(path, transform, IdParticle, "粒子效果数量",
                         cap >= 0 ? $"particles_per_second 封顶 {cap}" : "恢复原版粒子数量");
                 }
                 catch (Exception ex) { Log.Warn("粒子文件跳过 " + path + "：" + ex.Message); }
@@ -385,12 +531,13 @@ namespace RedBeastTool.Core
         }
 
         // —— 泥人（方案一递进）—— 
-        static void BuildMud(GameSession session, PatchStore store, int level,
-            Action<string, byte[], string, string, string> put, Func<string, byte[]> cur,
-            Action<int, string> progress)
+        static void BuildMud(GameSession session, PatchStore store, int level, int prevLevel,
+            Action<string, byte[], string, string, string> put,
+            Action<string, byte[], string, string, string> putBulk,
+            Func<string, byte[]> cur, Action<int, string> progress)
         {
             // 1. 关 Bloom（低级起）
-            foreach (var path in session.FindFiles(BloomPath))
+            foreach (var path in session.FindFilesGrouped(BloomPath))
             {
                 try
                 {
@@ -404,8 +551,11 @@ namespace RedBeastTool.Core
             // 2. 环境粒子的 ParticleEffects（低级起）
             ClearBlocks(session, store, EnvAoPath, level >= MudLow ? ["ParticleEffects"] : [],
                 IdMud, "泥人补丁", "清理环境粒子特效", progress, "环境特效", put, cur);
-            // 3. 中级起：贴图占位（64x64 dds）
-            if (level >= MudMedium)
+            // 3. 首次进入中级起：贴图占位（64x64 dds）。
+            //    贴图占位内容与档位无关（中/高都是同一张占位图），且 Bulk 跳过现状比对，
+            //    若每次应用都生成，切换尸体/技能等无关功能会重写 14.5 万个 DDS。
+            //    仅从关闭/低档跨入中/高档时才需要生成；中→高、高→中一律不重写。
+            if (level >= MudMedium && prevLevel < MudMedium)
             {
                 string placeholderPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "placeholder_64x64.dds");
                 if (!File.Exists(placeholderPath)) placeholderPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "placeholder_64x64.dds");
@@ -418,7 +568,7 @@ namespace RedBeastTool.Core
                     {
                         done++;
                         if (done % 500 == 0) progress?.Invoke(Math.Min(95, done * 90 / Math.Max(1, ddsFiles.Count)), "贴图 " + done + "/" + ddsFiles.Count);
-                        try { put(path, ph, IdMud, "泥人补丁", "贴图替换为 64×64 占位图"); }
+                        try { putBulk(path, ph, IdMud, "泥人补丁", "贴图替换为 64×64 占位图"); }
                         catch { }
                     }
                 }
@@ -434,7 +584,7 @@ namespace RedBeastTool.Core
             string featureId, string featureName, string desc, Action<int, string> progress, string label,
             Action<string, byte[], string, string, string> put, Func<string, byte[]> cur)
         {
-            var files = session.FindFiles(pattern);
+            var files = session.FindFilesGrouped(pattern);
             int done = 0;
             foreach (var path in files)
             {
@@ -464,7 +614,7 @@ namespace RedBeastTool.Core
             {
                 done++;
                 opt.Progress?.Invoke(Math.Min(95, done * 100 / Math.Max(1, chosen.Count)), featureName + " " + done + "/" + chosen.Count);
-                var files = session.FindFiles(Regex.Escape(item.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$");
+                var files = session.FindFilesGrouped(Regex.Escape(item.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$");
                 if (files.Count == 0)
                 {
                     Log.Warn($"{featureName} · {item.Cn} 的路径在客户端不存在，已跳过：{item.PathPrefix}");
