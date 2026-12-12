@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>国服 PoE1 datc64 解析器（新格式，经 easyfarm.node 权威验证）。
     /// 布局: [u32 rowCount][rows: rc×rowSize][u64 magic 0xBBBB…][变长数据段]

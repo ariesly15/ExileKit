@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>
     /// 启动快照：把「画面增强三项状态 + 魔物清单 + 环境文件表」持久化到补丁清单里。

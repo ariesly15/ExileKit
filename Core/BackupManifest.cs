@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>原版备份清单：记录「游戏目录下 __POE_Tools_Backup」里保存了哪些原始文件。
     /// 备份策略——只存原版、只存一份：同一文件首次被打补丁前复制一次，之后无论改多少次都不再覆盖，

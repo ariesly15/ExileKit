@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>游戏窗口定位 + 鼠标点击模拟（Win32）。</summary>
     public static class GameInput

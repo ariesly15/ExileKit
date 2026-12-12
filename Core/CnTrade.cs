@@ -8,9 +8,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using RedBeastTool.Wpf;
+using ExileKit;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>国服官方市集的一条挂单。</summary>
     public sealed class CnListing

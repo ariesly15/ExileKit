@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using System.Windows;
 
-namespace RedBeastTool.Wpf
+namespace ExileKit
 {
     public partial class App : Application
     {
@@ -11,11 +11,11 @@ namespace RedBeastTool.Wpf
             // 无窗口检测子进程：结果写 JSON 后立即退出，绝不创建 MainWindow。
             // 1466 个 env 文件的枚举/解压全部留在这个进程里，退出时内存随进程销毁彻底归还，
             // 主进程因此不会把 LOH 撑到 GB 级再靠 GC 慢慢回收。
-            if (e.Args.Length >= 3 && e.Args[0] == RedBeastTool.Core.PatchStateProbe.Arg)
+            if (e.Args.Length >= 3 && e.Args[0] == ExileKit.Core.PatchStateProbe.Arg)
             {
-                var result = RedBeastTool.Core.PatchStateProbe.Run(
+                var result = ExileKit.Core.PatchStateProbe.Run(
                     e.Args[1], e.Args.Length >= 4 ? e.Args[3] : "purple");
-                RedBeastTool.Core.PatchStateProbe.WriteResult(e.Args[2], result);
+                ExileKit.Core.PatchStateProbe.WriteResult(e.Args[2], result);
                 Environment.Exit(result.Ok ? 0 : 1);
                 return;
             }

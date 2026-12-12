@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>补丁纯净存档：记录本工具打过补丁的文件的原始内容，
     /// 用于「还原到纯净客户端」与「与纯净客户端比较」预览。存 exe 同目录 patchstore.json。</summary>

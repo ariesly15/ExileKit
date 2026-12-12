@@ -1,0 +1,29 @@
+<UserControl x:Class="ExileKit.Views.WriteBusyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="Root" Background="#E6FFFFFF">
+        <!-- MaxWidth + Stretch：宽窗口时固定 420 居中，窗口变窄时自动收缩，避免溢出被裁 -->
+        <Border MaxWidth="420" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Margin="20,0" Background="White" BorderBrush="{StaticResource CardStroke}" BorderThickness="1"
+                CornerRadius="12" Padding="24,20" Effect="{StaticResource PopShadow}">
+            <StackPanel>
+                <TextBlock Text="正在写入客户端文件" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMain}" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Message}" FontSize="11.5"
+                           Foreground="{StaticResource SecondaryText}" Margin="0,12,0,6" />
+                <ProgressBar Height="8" Minimum="0" Maximum="100" Value="{Binding Percent}" />
+                <TextBlock Text="{Binding PercentText}" FontSize="11" Foreground="#9AA0A6"
+                           HorizontalAlignment="Right" Margin="0,4,0,0" />
+                <Border Background="#F7F8FA" CornerRadius="8" Padding="10" Margin="0,14,0,0" Height="110">
+                    <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Hidden"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock Text="{Binding Log}" FontSize="10.5" Foreground="#5F6368"
+                                   FontFamily="Consolas" TextWrapping="Wrap" LineHeight="16" />
+                    </ScrollViewer>
+                </Border>
+                <TextBlock Text="写入期间请勿关闭软件或启动游戏。大量文件可能需要几分钟。"
+                           FontSize="10.5" Foreground="#B0B4BB" TextWrapping="Wrap" Margin="0,12,0,0" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

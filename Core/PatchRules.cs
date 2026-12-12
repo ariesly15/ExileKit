@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>小地图迷雾颜色预设。</summary>
     public sealed class MinimapColorPreset

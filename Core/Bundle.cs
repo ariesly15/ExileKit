@@ -1,12 +1,16 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>bundle 文件（60 字节头 + chunk 压缩大小表 + 顺序压缩块），布局与 E-farm Dn() 一致。</summary>
-    public sealed class BundleFile
+    public sealed class BundleFile : IDisposable
     {
         public int UncompressedSize;
         public int CompressedSize;
@@ -17,8 +21,10 @@ namespace RedBeastTool.Core
         public int ChunkSize;
         public int[] ChunkSizes = Array.Empty<int>();
         public int[] ChunkOffsets = Array.Empty<int>();
-        readonly byte[] _raw;
+        readonly byte[] _raw;    // 压缩数据（内存模式）；映射模式下为 null
         readonly Oodle _oodle;
+        MemoryMappedFile _mmf;   // 映射模式：只读，不把整包读进托管堆
+        MemoryMappedViewAccessor _view;
 
         const int ChunkSizeDefault = 256 * 1024;
 
@@ -50,16 +56,134 @@ namespace RedBeastTool.Core
             }
         }
 
-        public byte[] ReadChunk(int idx)
+        /// <summary>只读映射模式：只解析文件头与 chunk 尺寸表，chunk 数据按需从映射里取。
+        /// 批量解出少量文件时（状态检测 / 规划）不再为每个 bundle 把整包（约 18MB）读进 LOH：
+        /// 一个文件通常只覆盖 1~2 个 chunk，实际读取量降到几百 KB。
+        /// 失败时抛出异常，由调用方回退到 <see cref="BundleFile(byte[], Oodle)"/> 的整包读取。
+        /// 句柄以 FileShare.ReadWrite|Delete 打开，不会阻塞后续的 Move/Copy 覆盖。</summary>
+        public static BundleFile OpenMapped(string path, Oodle oodle)
+        {
+            var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            MemoryMappedFile mmf = null;
+            MemoryMappedViewAccessor view = null;
+            try
+            {
+                long len = fs.Length;
+                if (len < 60) throw new IOException("bundle 文件过小");
+                mmf = MemoryMappedFile.CreateFromFile(fs, null, 0, MemoryMappedFileAccess.Read,
+                    HandleInheritability.None, leaveOpen: false);
+                view = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+
+                var head = new byte[60];
+                view.ReadArray<byte>(0, head, 0, 60);
+                int unc = BitConverter.ToInt32(head, 0);
+                int comp = BitConverter.ToInt32(head, 4);
+                int headSize = BitConverter.ToInt32(head, 8);
+                int codec = BitConverter.ToInt32(head, 12);
+                int unk = BitConverter.ToInt32(head, 16);
+                int chunkCount = BitConverter.ToInt32(head, 36);
+                int chunkSize = BitConverter.ToInt32(head, 40);
+                if (chunkCount < 0 || chunkSize <= 0)
+                    throw new IOException($"bundle 头异常 chunkCount={chunkCount}");
+                if (60L + chunkCount * 4L + comp > len)
+                    throw new IOException("bundle 数据不完整");
+
+                var table = new byte[chunkCount * 4];
+                if (table.Length > 0) view.ReadArray<byte>(60, table, 0, table.Length);
+                var sizes = new int[chunkCount];
+                var offsets = new int[chunkCount];
+                int dpos = 60 + chunkCount * 4;
+                for (int i = 0; i < chunkCount; i++)
+                {
+                    sizes[i] = BitConverter.ToInt32(table, i * 4);
+                    offsets[i] = dpos;
+                    dpos += sizes[i];
+                }
+                return new BundleFile(mmf, view, oodle)
+                {
+                    UncompressedSize = unc,
+                    CompressedSize = comp,
+                    HeadSize = headSize,
+                    Compressor = codec,
+                    Unknown = unk,
+                    ChunkCount = chunkCount,
+                    ChunkSize = chunkSize,
+                    ChunkSizes = sizes,
+                    ChunkOffsets = offsets,
+                };
+            }
+            catch
+            {
+                view?.Dispose();
+                mmf?.Dispose();
+                fs.Dispose();
+                throw;
+            }
+        }
+
+        BundleFile(MemoryMappedFile mmf, MemoryMappedViewAccessor view, Oodle oodle)
+        {
+            _mmf = mmf;
+            _view = view;
+            _oodle = oodle;
+            _raw = null;
+        }
+
+        /// <summary>压缩数据；映射模式下不可用（映射模式只支持只读解压）。</summary>
+        byte[] RawOrThrow => _raw ?? throw new InvalidOperationException("映射模式的 BundleFile 只支持只读解压");
+
+        /// <summary>是否只读映射模式（chunk 数据按需从文件映射读取）。</summary>
+        public bool IsMapped => _raw == null;
+
+        public void Dispose()
+        {
+            var v = _view; _view = null;
+            var m = _mmf; _mmf = null;
+            v?.Dispose();
+            m?.Dispose();
+        }
+
+        /// <summary>解压第 idx 个 chunk 到 ArrayPool 缓冲，返回 (缓冲, 实际长度)。
+        /// 缓冲长度可能大于实际长度，调用方用完必须 ArrayPool&lt;byte&gt;.Shared.Return(buf)。
+        /// 原来每块都 new byte[256KB]（>85KB 即 LOH），一次写回几万个 chunk 会持续堆 LOH 垃圾。</summary>
+        public (byte[] buf, int len) ReadChunkRented(int idx)
         {
             int off = ChunkOffsets[idx], size = ChunkSizes[idx];
-            var raw = new byte[size];
-            Buffer.BlockCopy(_raw, off, raw, 0, size);
             int unc = idx == ChunkCount - 1
                 ? UncompressedSize - ChunkSize * (ChunkCount - 1)
                 : ChunkSize;
-            if (Compressor == 0) return raw;
-            return _oodle.Decompress(raw, unc);
+            var src = ArrayPool<byte>.Shared.Rent(size);
+            bool keepSrc = false;
+            try
+            {
+                if (_raw != null) Buffer.BlockCopy(_raw, off, src, 0, size);
+                else
+                {
+                    // 映射模式：越界要抛 IOException（上层回退整包读取），不能抛 ArgumentOutOfRange
+                    if (off < 0 || size < 0 || (long)off + size > _view.Capacity)
+                        throw new IOException("bundle chunk 越界");
+                    _view.ReadArray<byte>(off, src, 0, size);
+                }
+                if (Compressor == 0) { keepSrc = true; return (src, size); }   // 裸数据块：原样返回
+                var dst = ArrayPool<byte>.Shared.Rent(unc);
+                try { _oodle.DecompressInto(src, size, dst, unc); }
+                catch { ArrayPool<byte>.Shared.Return(dst); throw; }
+                return (dst, unc);
+            }
+            finally { if (!keepSrc) ArrayPool<byte>.Shared.Return(src); }
+        }
+
+        public byte[] ReadChunk(int idx)
+        {
+            var (buf, len) = ReadChunkRented(idx);
+            try
+            {
+                var outp = new byte[len];
+                Buffer.BlockCopy(buf, 0, outp, 0, len);
+                return outp;
+            }
+            finally { ArrayPool<byte>.Shared.Return(buf); }
         }
 
         public byte[] ReadAll()
@@ -67,8 +191,9 @@ namespace RedBeastTool.Core
             var outp = new byte[UncompressedSize];
             for (int i = 0; i < ChunkCount; i++)
             {
-                var chunk = ReadChunk(i);
-                Buffer.BlockCopy(chunk, 0, outp, i * ChunkSize, chunk.Length);
+                var (buf, len) = ReadChunkRented(i);
+                try { Buffer.BlockCopy(buf, 0, outp, i * ChunkSize, len); }
+                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
             return outp;
         }
@@ -105,7 +230,7 @@ namespace RedBeastTool.Core
                                 if (oldU[k] != piece[k]) { same = false; break; }
                             if (same) reused = new byte[ChunkSizes[i]];
                             if (reused != null)
-                                Buffer.BlockCopy(_raw, ChunkOffsets[i], reused, 0, ChunkSizes[i]);
+                                Buffer.BlockCopy(RawOrThrow, ChunkOffsets[i], reused, 0, ChunkSizes[i]);
                         }
                     }
                 }
@@ -150,89 +275,100 @@ namespace RedBeastTool.Core
             int chunkCount = Math.Max(1, (uncompressed.Length + chunkSize - 1) / chunkSize);
             int headSize = 48 + chunkCount * 4;
             int headerLen = 60 + chunkCount * 4;
+            byte[] raw = RawOrThrow;   // 复用未变化 chunk 的原压缩数据时要用
 
-            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
-                       64 * 1024, FileOptions.SequentialScan))
+            // 复用同一块缓冲：原来每块 new byte[256KB]（LOH）+ 压缩时再分配 srcLen+64KB，
+            // 一个 570MB 的包就是 2200 个 LOH 数组 × 2。现在全部走 ArrayPool。
+            var scratch = ArrayPool<byte>.Shared.Rent(chunkSize);
+            try
             {
-                fs.SetLength(headerLen);   // 头部与 size 表占位，最后回填
-                fs.Position = headerLen;
-
-                var sizes = new int[chunkCount];
-                var scratch = new byte[chunkSize];   // 复用同一缓冲，避免每块新建 LOH 数组
-                int compTotal = 0;
-
-                for (int i = 0; i < chunkCount; i++)
+                using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
+                           64 * 1024, FileOptions.SequentialScan))
                 {
-                    int len = Math.Min(chunkSize, uncompressed.Length - i * chunkSize);
-                    int reusedOff = -1, reusedLen = 0;
+                    fs.SetLength(headerLen);   // 头部与 size 表占位，最后回填
+                    fs.Position = headerLen;
 
-                    if (i < ChunkCount)
+                    var sizes = new int[chunkCount];
+                    int compTotal = 0;
+
+                    for (int i = 0; i < chunkCount; i++)
                     {
-                        int oldUncStart = i * ChunkSize;
-                        if (oldUncStart < UncompressedSize)
+                        int len = Math.Min(chunkSize, uncompressed.Length - i * chunkSize);
+                        int reusedOff = -1, reusedLen = 0;
+
+                        if (i < ChunkCount)
                         {
-                            int oldLen = i == ChunkCount - 1
-                                ? UncompressedSize - ChunkSize * (ChunkCount - 1)
-                                : ChunkSize;
-                            if (oldLen == len && oldUncStart + oldLen <= (pristine?.Length ?? 0))
+                            int oldUncStart = i * ChunkSize;
+                            if (oldUncStart < UncompressedSize)
                             {
-                                bool same = true;
-                                for (int k = 0; k < len; k++)
-                                    if (pristine[oldUncStart + k] != uncompressed[i * chunkSize + k])
-                                    { same = false; break; }
-                                if (same) { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
-                            }
-                            else if (oldLen == len && pristine == null)
-                            {
-                                // 未提供已解压数据时保留 Save() 的兼容路径
-                                var oldU = ReadChunk(i);
-                                if (oldU.Length == len)
+                                int oldLen = i == ChunkCount - 1
+                                    ? UncompressedSize - ChunkSize * (ChunkCount - 1)
+                                    : ChunkSize;
+                                if (oldLen == len && oldUncStart + oldLen <= (pristine?.Length ?? 0))
                                 {
-                                    bool same = true;
-                                    for (int k = 0; k < len; k++)
-                                        if (oldU[k] != uncompressed[i * chunkSize + k])
-                                        { same = false; break; }
-                                    if (same) { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
+                                    // 向量化逐块比较（Span.SequenceEqual），比逐字节 for 循环快一个量级
+                                    if (uncompressed.AsSpan(i * chunkSize, len)
+                                            .SequenceEqual(pristine.AsSpan(oldUncStart, len)))
+                                    { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
+                                }
+                                else if (oldLen == len && pristine == null)
+                                {
+                                    // 未提供已解压数据时保留 Save() 的兼容路径
+                                    var (oldBuf, oldLen2) = ReadChunkRented(i);
+                                    try
+                                    {
+                                        if (oldLen2 == len && uncompressed.AsSpan(i * chunkSize, len)
+                                                .SequenceEqual(new ReadOnlySpan<byte>(oldBuf, 0, oldLen2)))
+                                        { reusedOff = ChunkOffsets[i]; reusedLen = ChunkSizes[i]; }
+                                    }
+                                    finally { ArrayPool<byte>.Shared.Return(oldBuf); }
                                 }
                             }
                         }
+
+                        if (reusedLen > 0)
+                        {
+                            fs.Write(raw, reusedOff, reusedLen);   // 未变化的块直接写原压缩数据
+                            sizes[i] = reusedLen;
+                        }
+                        else
+                        {
+                            Buffer.BlockCopy(uncompressed, i * chunkSize, scratch, 0, len);
+                            if (Compressor == 0)
+                            {
+                                fs.Write(scratch, 0, len);   // 裸数据块：不能压缩
+                                sizes[i] = len;
+                            }
+                            else
+                            {
+                                var (blob, blobLen) = oodle.CompressRented(scratch, len, codec, level);
+                                try { fs.Write(blob, 0, blobLen); }
+                                finally { ArrayPool<byte>.Shared.Return(blob); }
+                                sizes[i] = blobLen;
+                            }
+                        }
+                        compTotal += sizes[i];
                     }
 
-                    if (reusedLen > 0)
-                    {
-                        fs.Write(_raw, reusedOff, reusedLen);   // 未变化的块直接写原压缩数据
-                        sizes[i] = reusedLen;
-                    }
-                    else
-                    {
-                        // Oodle.Compress 用 src.Length，必须传长度精确等于 len 的数组
-                        byte[] src = len == chunkSize ? scratch : new byte[len];
-                        Buffer.BlockCopy(uncompressed, i * chunkSize, src, 0, len);
-                        byte[] blob = Compressor == 0 ? src : oodle.Compress(src, codec, level);
-                        int blobLen = Compressor == 0 ? len : blob.Length;
-                        fs.Write(blob, 0, blobLen);
-                        sizes[i] = blobLen;
-                    }
-                    compTotal += sizes[i];
+                    // 回填头与尺寸表
+                    var head = new byte[headerLen];
+                    Action<int, int> w32 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 4);
+                    Action<int, long> w64 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 8);
+                    w32(0, uncompressed.Length);
+                    w32(4, compTotal);
+                    w32(8, headSize);
+                    w32(12, Compressor);
+                    w32(16, Unknown);
+                    w64(20, uncompressed.Length);
+                    w64(28, compTotal);
+                    w32(36, chunkCount);
+                    w32(40, chunkSize);
+                    Buffer.BlockCopy(sizes, 0, head, 60, chunkCount * 4);
+                    fs.Position = 0;
+                    fs.Write(head, 0, head.Length);
                 }
-
-                // 回填头与尺寸表
-                var head = new byte[headerLen];
-                Action<int, int> w32 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 4);
-                Action<int, long> w64 = (off, v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, head, off, 8);
-                w32(0, uncompressed.Length);
-                w32(4, compTotal);
-                w32(8, headSize);
-                w32(12, Compressor);
-                w32(16, Unknown);
-                w64(20, uncompressed.Length);
-                w64(28, compTotal);
-                w32(36, chunkCount);
-                w32(40, chunkSize);
-                Buffer.BlockCopy(sizes, 0, head, 60, chunkCount * 4);
-                fs.Position = 0;
-                fs.Write(head, 0, head.Length);
             }
+            finally { ArrayPool<byte>.Shared.Return(scratch); }
         }
 
         public static bool LooksLikeBundle(byte[] data)
@@ -273,6 +409,90 @@ namespace RedBeastTool.Core
         /// 改为共享池后常驻从 435MB 降到约 190MB。</summary>
         public int PathOff = -1;
         public int PathLen;
+    }
+
+    /// <summary>
+    /// 一次遍历索引同时匹配多组路径正则的查询项。
+    /// Prefix 是「匹配串必须以这些小写 UTF-8 字节开头」的字面前缀，直接在 UTF-8 字节池上比较：
+    /// 不解码、不分配 string，绝大多数记录在首字节就被排除，只有通过预筛的记录才解码一次并跑正则。
+    /// 技能屏蔽这类「每个条目各扫一遍 300 万条」的场景，从 N 次全量扫描降为 1 次。
+    /// 注意：Regex.IsMatch 是「任意位置匹配」，所以只有锚定开头（^ / \A）的模式才用 StartsWith 预筛，
+    /// 其余用 IndexOf（包含）预筛——两者都只会多滤掉不可能命中的记录，不会漏命中。
+    /// </summary>
+    public sealed class PathQuery
+    {
+        public string Name;
+        public string Pattern;
+        /// <summary>小写 UTF-8 字面前缀；null 表示不做预筛。</summary>
+        public byte[] Prefix;
+        /// <summary>模式是否锚定字符串开头（^ 或 \A）：决定预筛用 StartsWith 还是 IndexOf。</summary>
+        public bool Anchored;
+        /// <summary>锚定模式下前缀首字节集合（SearchValues）：比整段 StartsWith 更早排除不相关路径。</summary>
+        public System.Buffers.SearchValues<byte> FirstBytes;
+        /// <summary>只要命中任意一条就够（用于「路径是否存在」核对），全部命中后提前结束扫描。</summary>
+        public bool AnyOnly;
+        public readonly List<IndexFileRecord> Matches = new();
+
+        public PathQuery(string name, string pattern, bool anyOnly = false)
+        {
+            Name = name;
+            Pattern = pattern;
+            AnyOnly = anyOnly;
+            if (string.IsNullOrEmpty(pattern)) return;
+            int start = 0;
+            if (pattern.StartsWith(@"\A", StringComparison.Ordinal)) { Anchored = true; start = 2; }
+            else if (pattern[0] == '^') { Anchored = true; start = 1; }
+            // 顶层交替（^foo|bar ＝ (^foo)|(bar)）时，字面前缀只对第一支成立，
+            // 拿它预筛会漏掉其它分支的命中 → 直接放弃预筛，保证结果与纯正则一致。
+            if (HasTopLevelAlternation(pattern)) return;
+            string prefix = LiteralPrefix(pattern, start);
+            if (prefix != null && prefix.Length >= 3)
+            {
+                Prefix = Encoding.UTF8.GetBytes(prefix);
+                if (Anchored) FirstBytes = System.Buffers.SearchValues.Create(new byte[] { Prefix[0] });
+            }
+        }
+
+        /// <summary>模式里是否存在「括号/字符类之外」的 | ：有则字面前缀不是所有匹配都必须包含，不能预筛。</summary>
+        public static bool HasTopLevelAlternation(string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern)) return false;
+            int depth = 0;
+            for (int i = 0; i < pattern.Length; i++)
+            {
+                char c = pattern[i];
+                if (c == '\\') { i++; continue; }
+                if (c == '(' || c == '[' || c == '{') depth++;
+                else if (c == ')' || c == ']' || c == '}') depth--;
+                else if (c == '|' && depth <= 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>取正则从 start 起的字面前缀（遇到元字符即停），用于字节级预筛；无前缀返回 null。
+        /// 只把「反斜杠 + 标点」当字面量（Regex.Escape 就是这么转义的），
+        /// 「反斜杠 + 字母/数字」（\d \w \1 等字符类或反向引用）一律停止，保证前缀一定是匹配串的前缀。</summary>
+        public static string LiteralPrefix(string pattern, int start = 0)
+        {
+            if (string.IsNullOrEmpty(pattern) || start >= pattern.Length) return null;
+            var sb = new StringBuilder();
+            for (int i = start; i < pattern.Length; i++)
+            {
+                char c = pattern[i];
+                if (c == '\\')
+                {
+                    if (i + 1 >= pattern.Length) break;
+                    char n = pattern[i + 1];
+                    if (char.IsLetterOrDigit(n)) break;
+                    sb.Append(n); i++;
+                    continue;
+                }
+                if ("^$.*+?()[]{}|".IndexOf(c) >= 0) break;
+                sb.Append(c);
+            }
+            string s = sb.ToString().ToLowerInvariant();
+            return s.Length == 0 ? null : s;
+        }
     }
 
     /// <summary>_.index.bin 解析：bundle 表 + 文件表(hash→bundle/offset/size) + 目录表 + 路径数据。
@@ -472,16 +692,10 @@ namespace RedBeastTool.Core
         {
             var outp = new List<string>();
             if (!HasPaths) return outp;
-            var rx = new System.Text.RegularExpressions.Regex(pathPattern,
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            char[] buf = new char[256];
-            foreach (var rec in FileList)
-            {
-                if (rec.PathOff < 0) continue;
-                int n = DecodePath(rec, ref buf);
-                if (rx.IsMatch(new ReadOnlySpan<char>(buf, 0, n)))
-                    outp.Add(new string(buf, 0, n));
-            }
+            var q = new PathQuery("find", pathPattern);
+            ScanPaths(new[] { q });
+            outp.Capacity = q.Matches.Count;
+            foreach (var rec in q.Matches) outp.Add(GetPath(rec));
             return outp;
         }
 
@@ -491,17 +705,75 @@ namespace RedBeastTool.Core
         /// 每个文件都触发整包重解压——实测 2400 个文件耗时 140s、内存冲到 15GB。</summary>
         public List<string> FindByPatternGrouped(string pathPattern)
         {
-            var matches = new List<IndexFileRecord>();
-            if (!HasPaths) return [];
-            var rx = new System.Text.RegularExpressions.Regex(pathPattern,
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            char[] buf = new char[256];
-            foreach (var rec in FileList)
+            if (!HasPaths) return new List<string>();
+            var q = new PathQuery("find", pathPattern);
+            ScanPaths(new[] { q });
+            return ToGroupedPaths(q.Matches);
+        }
+
+        /// <summary>
+        /// 一次遍历 FileList（300 万条）同时匹配多组查询：每条记录先按字节前缀预筛，
+        /// 通过预筛的才解码一次并对相关查询跑正则。N 组模式从 N 次全量扫描降为 1 次。
+        /// 命中结果写入各查询的 Matches（保持文件表原顺序）。
+        /// </summary>
+        public void ScanPaths(IReadOnlyList<PathQuery> queries, CancellationToken ct = default)
+        {
+            if (queries == null || queries.Count == 0) return;
+            foreach (var q in queries) q.Matches.Clear();
+            if (!HasPaths) return;
+
+            var rxs = new Regex[queries.Count];
+            var hit = new bool[queries.Count];   // AnyOnly 查询是否已命中（每项只算一次）
+            int pending = 0;                     // 仍需命中的 AnyOnly 查询数
+            for (int i = 0; i < queries.Count; i++)
             {
-                if (rec.PathOff < 0) continue;
-                int n = DecodePath(rec, ref buf);
-                if (rx.IsMatch(new ReadOnlySpan<char>(buf, 0, n))) matches.Add(rec);
+                rxs[i] = new Regex(queries[i].Pattern, RegexOptions.IgnoreCase);
+                if (queries[i].AnyOnly) pending++;
             }
+            // 只有全部查询都是 AnyOnly 时才允许提前结束：否则会把同批里需要完整结果的查询截断
+            bool allAnyOnly = pending == queries.Count;
+
+            char[] buf = new char[256];
+            var list = FileList;
+            int n = list.Count;
+            for (int i = 0; i < n; i++)
+            {
+                if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
+                var rec = list[i];
+                if (rec.PathOff < 0) continue;
+                var span = new ReadOnlySpan<byte>(_pathPool, rec.PathOff, rec.PathLen);
+                int decoded = -1;
+                for (int q = 0; q < queries.Count; q++)
+                {
+                    var query = queries[q];
+                    if (query.Prefix != null)
+                    {
+                        // 锚定开头 → StartsWith（配合首字节 SearchValues 快速排除）；
+                        // 未锚定 → IndexOf（Regex.IsMatch 任意位置匹配，不能按开头筛，否则会漏命中）
+                        if (query.Anchored)
+                        {
+                            if (span.Length < query.Prefix.Length) continue;
+                            if (!query.FirstBytes.Contains(span[0])) continue;
+                            if (!span.StartsWith(query.Prefix)) continue;
+                        }
+                        else if (span.IndexOf(query.Prefix) < 0) continue;
+                    }
+                    if (decoded < 0) decoded = DecodePath(rec, ref buf);
+                    if (!rxs[q].IsMatch(new ReadOnlySpan<char>(buf, 0, decoded))) continue;
+                    query.Matches.Add(rec);
+                    // 每项只扣一次 pending：否则一项命中多次会把计数扣到 0，导致后面的查询被误判为「不存在」
+                    if (query.AnyOnly && !hit[q])
+                    {
+                        hit[q] = true;
+                        if (--pending == 0 && allAnyOnly) return;
+                    }
+                }
+            }
+        }
+
+        /// <summary>把命中记录按 (bundle, offset) 排序后解码成路径列表。</summary>
+        public List<string> ToGroupedPaths(List<IndexFileRecord> matches)
+        {
             matches.Sort((a, b) =>
             {
                 int c = a.BundleId.CompareTo(b.BundleId);
@@ -600,34 +872,80 @@ namespace RedBeastTool.Core
         // 批量解压时的小缓存（文件表按 bundle 有序，相邻文件常同 bundle；只留 2 个防内存暴涨）。
         // 缓存的是压缩态 BundleFile（约 20MB/包），不是 ReadAll() 的整包解压结果（最大 448MB/包）；
         // 每个文件只解压覆盖它的 1~2 个 chunk（256KB），状态检测不再把 LOH 撑到 GB 级。
+        // 缓存里现在可能是内存映射句柄：ClearExtractCache 会 Dispose 它们，而它在
+        // InitPatchState 的后台 GC 任务里也会被调用，所以整个「取缓存→解压→淘汰」必须加锁，
+        // 否则另一个线程 Dispose 掉正在读的映射会抛 ObjectDisposedException。
         readonly long[] _cacheIds = new long[2];
         readonly BundleFile[] _cacheFiles = new BundleFile[2];
+        readonly object _cacheLock = new();
 
         /// <summary>解出索引内文件。useCache=true 用于批量操作（同 bundle 多文件避免重复读盘解压）。</summary>
         public byte[] Extract(string path, Oodle oodle, bool useCache = false)
         {
             var rec = FindFile(path) ?? throw new FileNotFoundException("index 中找不到: " + path);
-            BundleFile bf = null;
-            if (useCache)
+            if (!useCache) return ExtractUncached(rec, oodle);
+            lock (_cacheLock)
             {
+                BundleFile bf = null;
                 for (int i = 0; i < _cacheIds.Length; i++)
                     if (_cacheIds[i] == rec.BundleId && _cacheFiles[i] != null) { bf = _cacheFiles[i]; break; }
-            }
-            if (bf == null)
-            {
-                var bundle = Bundles[rec.BundleId];
-                if (bundle.FilePath == null && _lightInit) ResolveBundleFile(rec.BundleId);
-                if (bundle.FilePath == null)
-                    throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
-                bf = new BundleFile(File.ReadAllBytes(bundle.FilePath), oodle);
-                if (useCache)
+                if (bf == null)
                 {
-                    int slot = _cacheIds[0] == rec.BundleId ? 0 : (_cacheIds[1] == rec.BundleId ? 1 : (_cacheFiles[0] == null ? 0 : _cacheFiles[1] == null ? 1 : 0));
+                    bf = OpenBundleFor(rec, oodle);
+                    int slot = _cacheIds[0] == rec.BundleId ? 0
+                             : (_cacheIds[1] == rec.BundleId ? 1
+                             : (_cacheFiles[0] == null ? 0 : _cacheFiles[1] == null ? 1 : 0));
+                    _cacheFiles[slot]?.Dispose();   // 映射句柄必须显式释放，不能等 GC
                     _cacheIds[slot] = rec.BundleId;
                     _cacheFiles[slot] = bf;
                 }
+                try { return ExtractRange(bf, rec); }
+                catch (IOException) when (bf.IsMapped)
+                {
+                    // 映射读取失败（chunk 越界 / 文件被截断）：淘汰这份缓存，回退整包读取
+                    for (int i = 0; i < _cacheFiles.Length; i++)
+                        if (ReferenceEquals(_cacheFiles[i], bf)) { _cacheFiles[i] = null; _cacheIds[i] = 0; }
+                    bf.Dispose();
+                    return ExtractUncached(rec, oodle);
+                }
             }
-            return ExtractRange(bf, rec);
+        }
+
+        /// <summary>不落缓存的单次解压（句柄用完即释放）。</summary>
+        byte[] ExtractUncached(IndexFileRecord rec, Oodle oodle)
+        {
+            string bundlePath = ResolveBundlePath(rec);
+            var bf = OpenBundle(bundlePath, oodle);
+            try { return ExtractRange(bf, rec); }
+            catch (IOException) when (bf.IsMapped)
+            {
+                // 映射读取失败（chunk 越界 / 文件被截断）：回退整包读取，与改造前行为一致
+                bf.Dispose();
+                using (var full = new BundleFile(File.ReadAllBytes(bundlePath), oodle))
+                    return ExtractRange(full, rec);
+            }
+            finally { bf.Dispose(); }
+        }
+
+        string ResolveBundlePath(IndexFileRecord rec)
+        {
+            var bundle = Bundles[rec.BundleId];
+            if (bundle.FilePath == null && _lightInit) ResolveBundleFile(rec.BundleId);
+            if (bundle.FilePath == null)
+                throw new FileNotFoundException("bundle 文件未找到: " + bundle.Path);
+            return bundle.FilePath;
+        }
+
+        BundleFile OpenBundleFor(IndexFileRecord rec, Oodle oodle) => OpenBundle(ResolveBundlePath(rec), oodle);
+
+        /// <summary>打开 bundle：优先只读映射（只读文件头 + 按需读 chunk），
+        /// 失败（权限/被占用/平台不支持）时回退到整包读入，与改造前行为一致。</summary>
+        static BundleFile OpenBundle(string path, Oodle oodle)
+        {
+            try { return BundleFile.OpenMapped(path, oodle); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                                    || ex is NotSupportedException || ex is ArgumentException)
+            { return new BundleFile(File.ReadAllBytes(path), oodle); }
         }
 
         /// <summary>只解压覆盖 [Offset, Offset+Size) 的 chunk，逐块拷入输出。
@@ -644,21 +962,32 @@ namespace RedBeastTool.Core
             if (last >= bf.ChunkCount) last = bf.ChunkCount - 1;
             for (int i = first; i <= last; i++)
             {
-                var chunk = bf.ReadChunk(i);
-                long chunkStart = (long)i * cs;
-                long from = Math.Max(rec.Offset, chunkStart);
-                long to = Math.Min(end, chunkStart + chunk.Length);
-                if (to <= from) continue;
-                Buffer.BlockCopy(chunk, (int)(from - chunkStart),
-                                 outp, (int)(from - rec.Offset), (int)(to - from));
+                var (buf, len) = bf.ReadChunkRented(i);
+                try
+                {
+                    long chunkStart = (long)i * cs;
+                    long from = Math.Max(rec.Offset, chunkStart);
+                    long to = Math.Min(end, chunkStart + len);
+                    if (to <= from) continue;
+                    Buffer.BlockCopy(buf, (int)(from - chunkStart),
+                                     outp, (int)(from - rec.Offset), (int)(to - from));
+                }
+                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
             return outp;
         }
 
         public void ClearExtractCache()
         {
-            for (int i = 0; i < _cacheFiles.Length; i++) _cacheFiles[i] = null;
-            Array.Clear(_cacheIds);
+            lock (_cacheLock)
+            {
+                for (int i = 0; i < _cacheFiles.Length; i++)
+                {
+                    _cacheFiles[i]?.Dispose();
+                    _cacheFiles[i] = null;
+                }
+                Array.Clear(_cacheIds);
+            }
         }
     }
 }

@@ -8,10 +8,11 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
-using RedBeastTool.Wpf;   // Log（与 Core 同项目，日志实现在此命名空间）
+using ExileKit;   // Log（与 Core 同项目，日志实现在此命名空间）
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     public sealed class BeastRow
     {
@@ -500,16 +501,23 @@ namespace RedBeastTool.Core
             if (writes.Count == 0) return null;
             EnsureFull();   // 写回需要完整索引
 
+            // 规划/检测阶段留下的解压缓存可能还持有 bundle 的内存映射句柄；
+            // 写回要 Move 覆盖这些文件，先释放句柄，避免占用导致替换失败。
+            // 强制备份会重建备份目录，已解析的备份索引随之过期 → 一并丢弃；
+            // 普通写回只清缓存、保留 _pristineIndex：还原计划的工厂还要用它解原版内容。
+            if (forceBackup) ClearAllExtractCaches();
+            else ReleaseExtractHandles();
+
             if (IsGameRunning())
                 throw new InvalidOperationException("检测到流放之路客户端正在运行，请先完全退出游戏再写回，避免文件占用导致客户端损坏。");
 
             string bdir = BackupRoot;
             string idxPath = Path.Combine(GameDir, "Bundles2", "_.index.bin");
-            byte[] rawBackup = (byte[])Index.RawIndexData.Clone();   // 内存索引快照，失败时回滚
-            // 元数据对象字段也一并快照：PatchFileEntryAt/PatchBundleSize 同时改 raw 与这些字段
-            var offsetsBackup = Index.FileList.Select(r => r.Offset).ToArray();
-            var sizesBackup = Index.FileList.Select(r => r.Size).ToArray();
-            var bundleSizesBackup = Index.Bundles.Select(b => b.UncompressedSize).ToArray();
+            // 回滚只记录「这次真正被改过的」索引项：PatchFileEntryAt/PatchBundleSize 同时改 raw 与
+            // 对象字段，用原值重放即可完整还原。原来是 raw 全量 Clone(95MB) + 2×int[300万](24MB)
+            // + bundleSizes 全量快照，写回一开始就白占 ~120MB。
+            var rollbackFiles = new List<(int idx, int off, int size)>();
+            var rollbackBundles = new List<(int bid, int size)>();
             string oldBackup = null;
             bool committed = false;
             var staged = new List<string>();   // 已写好的 .tmp_patch 路径，catch 回滚需要
@@ -561,14 +569,15 @@ namespace RedBeastTool.Core
                 // 3. 在内存索引副本上做全部改动，逐个 bundle 立即写临时文件（尚未替换正式文件）。
                 //    关键：不把各 bundle 的成品字节同时留在 pending 里——Tiny_* 包解压后达 200~570MB，
                 //    全部累积会让内存冲到数 GB。改为算完一个就落盘 .tmp，释放后再处理下一个。
-                // 一次性把 300 万条文件记录按 bundle 分桶。原实现对每个待改 bundle 都全量遍历
-                // FileList：泥人贴图涉及 26681 个 bundle，等于 26681×300万 ≈ 800 亿次比较，
-                // 这是「比对客户端现状」之后真正的时间黑洞。分桶后降为一次 O(N) 扫描。
-                // 桶内直接保存 (rec, index)，省掉 recIndex 这张 300 万项哈希表与每桶的 List 副本。
-                var filesByBundle = new Dictionary<int, List<(IndexFileRecord rec, int idx)>>();
+                // 一次性把受影响 bundle 的文件记录分桶。原来对 300 万条全部分桶（每条一个元组 +
+                // 每包一个 List），泥人贴图涉及 26681 个包时光桶就占几百 MB；现在只收 byBundle 里
+                // 真正要改的包，其余记录直接跳过——不涉及全量比较，也不再为无关包分配内存。
+                var affected = new HashSet<int>(byBundle.Keys);
+                var filesByBundle = new Dictionary<int, List<(IndexFileRecord rec, int idx)>>(affected.Count);
                 for (int i = 0; i < Index.FileList.Count; i++)
                 {
                     var rec = Index.FileList[i];
+                    if (!affected.Contains(rec.BundleId)) continue;
                     if (!filesByBundle.TryGetValue(rec.BundleId, out var bucket))
                         filesByBundle[rec.BundleId] = bucket = new();
                     bucket.Add((rec, i));
@@ -654,9 +663,23 @@ namespace RedBeastTool.Core
                             bundleProgress?.Invoke(d, bundlesTotal);
                     });
 
-                // 索引改动串行统一应用：300 万条记录的 raw index 与对象字段不做并发写
+                // 索引改动串行统一应用：300 万条记录的 raw index 与对象字段不做并发写。
+                // 先记下每条被改记录的原值（同一序号只记一次），失败时按原值重放即可完整回滚。
+                var seenIdx = new HashSet<int>();
+                foreach (var (idx, _, _) in patchEntries)
+                {
+                    if (!seenIdx.Add(idx)) continue;
+                    var old = Index.FileList[idx];
+                    rollbackFiles.Add((idx, old.Offset, old.Size));
+                }
                 foreach (var (idx, off, size) in patchEntries)
                     Index.PatchFileEntryAt(idx, off, size);
+                var seenBid = new HashSet<int>();
+                foreach (var (bid, _) in bundleSizes)
+                {
+                    if (!seenBid.Add(bid)) continue;
+                    rollbackBundles.Add((bid, Index.Bundles[bid].UncompressedSize));
+                }
                 foreach (var (bid, size) in bundleSizes)
                     Index.PatchBundleSize(bid, size);
                 staged.AddRange(stagedBag);
@@ -686,15 +709,13 @@ namespace RedBeastTool.Core
             }
             catch
             {
-                // 回滚内存索引：磁盘未提交，内存也必须回到写回前状态
-                Buffer.BlockCopy(rawBackup, 0, Index.RawIndexData, 0, rawBackup.Length);
-                for (int i = 0; i < Index.FileList.Count && i < offsetsBackup.Length; i++)
-                {
-                    Index.FileList[i].Offset = offsetsBackup[i];
-                    Index.FileList[i].Size = sizesBackup[i];
-                }
-                for (int i = 0; i < Index.Bundles.Count && i < bundleSizesBackup.Length; i++)
-                    Index.Bundles[i].UncompressedSize = bundleSizesBackup[i];
+                // 回滚内存索引：磁盘未提交，内存也必须回到写回前状态。
+                // PatchFileEntryAt / PatchBundleSize 同时还原 raw 字节与对象字段，
+                // 只需重放这次真正改过的项，不必恢复 95MB 的全量快照。
+                foreach (var (idx, off, size) in rollbackFiles)
+                    Index.PatchFileEntryAt(idx, off, size);
+                foreach (var (bid, size) in rollbackBundles)
+                    Index.PatchBundleSize(bid, size);
                 foreach (var tmp in staged)
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
                 // 若已部分提交（有文件成功替换），尽力恢复：forceBackup 的旧备份改名退回
@@ -709,19 +730,69 @@ namespace RedBeastTool.Core
             }
         }
 
+        // ---------- 路径扫描 ----------
+        // 规划期缓存：同一份计划里同一模式只扫一次（BuildPlan 中 DDS 会被扫两遍，
+        // 开关某个功能与还原扫描也会命中同一模式）。索引在一次计划内不变，缓存安全。
+        Dictionary<string, List<string>> _scanCache;
+        Dictionary<string, List<string>> _scanGroupedCache;
+
+        /// <summary>开启规划期路径扫描缓存（计划构建开始时调用）。</summary>
+        public void BeginScanCache()
+        {
+            _scanCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            _scanGroupedCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        }
+
+        /// <summary>关闭规划期路径扫描缓存并释放其中的路径列表。</summary>
+        public void EndScanCache()
+        {
+            _scanCache = null;
+            _scanGroupedCache = null;
+        }
+
         /// <summary>按路径正则列出索引内文件（小写路径）。</summary>
         public List<string> FindFiles(string pathPattern)
         {
             EnsureFull();
-            return Index.FindByPattern(pathPattern);
+            if (_scanCache != null && _scanCache.TryGetValue(pathPattern, out var cached)) return cached;
+            var files = Index.FindByPattern(pathPattern);
+            if (_scanCache != null) _scanCache[pathPattern] = files;
+            return files;
         }
 
         /// <summary>按 bundle 分组的文件列表：批量解压时同 bundle 文件连续，2 槽缓存高效命中。</summary>
         public List<string> FindFilesGrouped(string pathPattern)
         {
             EnsureFull();
-            return Index.FindByPatternGrouped(pathPattern);
+            if (_scanGroupedCache != null && _scanGroupedCache.TryGetValue(pathPattern, out var cached)) return cached;
+            var files = Index.FindByPatternGrouped(pathPattern);
+            if (_scanGroupedCache != null) _scanGroupedCache[pathPattern] = files;
+            return files;
         }
+
+        /// <summary>一次遍历索引同时匹配多组模式，返回每组按 (bundle, offset) 排序的路径列表。
+        /// N 组模式从 N 次 300 万条全量扫描降为 1 次（每条记录先按字节前缀预筛）。</summary>
+        public List<string>[] FindFilesGroupedMulti(IReadOnlyList<string> patterns)
+        {
+            EnsureFull();
+            var queries = new List<PathQuery>(patterns.Count);
+            foreach (var p in patterns) queries.Add(new PathQuery(p, p));
+            Index.ScanPaths(queries);
+            var result = new List<string>[queries.Count];
+            for (int i = 0; i < queries.Count; i++) result[i] = Index.ToGroupedPaths(queries[i].Matches);
+            return result;
+        }
+
+        /// <summary>一次遍历索引同时匹配多组查询，命中记录留在各查询里（不解码成 string）。
+        /// AnyOnly=true 的查询只要命中一条即可，全部命中后扫描提前结束。</summary>
+        public void ScanPaths(IReadOnlyList<PathQuery> queries, CancellationToken ct = default)
+        {
+            EnsureFull();
+            Index.ScanPaths(queries, ct);
+        }
+
+        /// <summary>把一次扫描的命中记录按 (bundle, offset) 排序后解码成路径列表。</summary>
+        public List<string> ToGroupedPaths(List<IndexFileRecord> matches) => Index.ToGroupedPaths(matches);
 
         /// <summary>解出索引内任意文件。</summary>
         public byte[] ExtractFile(string path, bool useCache = false)
@@ -740,6 +811,14 @@ namespace RedBeastTool.Core
             _pristineIndex?.ClearExtractCache();
             _pristineIndex = null;
             _pristineTried = false;
+        }
+
+        /// <summary>只释放两套索引的解压缓存（含内存映射句柄），保留已解析的备份索引对象。
+        /// 写回前调用：避免句柄占用挡住 Move 覆盖，同时不让还原工厂重新解析 95MB 备份索引。</summary>
+        public void ReleaseExtractHandles()
+        {
+            ClearExtractCache();
+            _pristineIndex?.ClearExtractCache();
         }
 
         /// <summary>索引路径段是否解析成功（画面增强功能依赖）。

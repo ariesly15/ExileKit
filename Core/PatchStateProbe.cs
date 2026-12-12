@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>启动期补丁状态检测的结果。由独立子进程计算后序列化回主进程，
     /// 主进程因此不必在自身堆上展开 1466 个 env 文件与 GB 级解压缓存。</summary>
@@ -54,9 +54,22 @@ namespace RedBeastTool.Core
                 r.PathsAvailable = index.HasPaths;
                 if (index.HasPaths)
                 {
-                    r.EnvFiles = index.FindByPatternGrouped(Patches.PatEnv);
-                    r.AffFiles = index.FindByPatternGrouped(Patches.PatAffliction);
-                    DetectStates(index, oodle, r);
+                    // 五个模式合成一次索引扫描：原来 5 次全量遍历 300 万条记录（每次约 1s）。
+                    var queries = new List<PathQuery>
+                    {
+                        new("env", Patches.PatEnv),
+                        new("aff", Patches.PatAffliction),
+                        new("miniVis", Patches.PatMinimapVis),
+                        new("miniBlend", Patches.PatMinimapBlend),
+                        new("ot", Patches.PatCharacterOt),
+                    };
+                    index.ScanPaths(queries);
+                    r.EnvFiles = index.ToGroupedPaths(queries[0].Matches);
+                    r.AffFiles = index.ToGroupedPaths(queries[1].Matches);
+                    DetectStates(index, oodle, r,
+                        index.ToGroupedPaths(queries[2].Matches),
+                        index.ToGroupedPaths(queries[3].Matches),
+                        index.ToGroupedPaths(queries[4].Matches));
                 }
                 r.Ok = true;
             }
@@ -70,10 +83,11 @@ namespace RedBeastTool.Core
             return r;
         }
 
-        static void DetectStates(BundleIndex index, Oodle oodle, PatchStateResult r)
+        static void DetectStates(BundleIndex index, Oodle oodle, PatchStateResult r,
+            List<string> miniVis, List<string> miniBlend, List<string> ot)
         {
             var mini = Patches.Find(Patches.All(3), Patches.IdMinimap);
-            foreach (var p in index.FindByPattern(Patches.PatMinimapVis))
+            foreach (var p in miniVis)
             {
                 var (text, _, _) = Patches.DecodeAuto(index.Extract(p, oodle));
                 if (Patches.NeedsMinimapRepair(text)) r.NeedsMinimapRepair = true;
@@ -81,13 +95,12 @@ namespace RedBeastTool.Core
                     !Regex.IsMatch(text, @"res_color\s*=\s*float4\(\s*0\.0f\s*,\s*0\.0f\s*,\s*0\.0f"))
                 { r.Minimap = true; break; }
             }
-            foreach (var p in index.FindByPattern(Patches.PatMinimapBlend))
+            foreach (var p in miniBlend)
             {
                 var (text, _, _) = Patches.DecodeAuto(index.Extract(p, oodle));
                 var c = Patches.DetectMinimapColor(text);
                 if (c != null) { r.MinimapColor = c; break; }
             }
-            var ot = index.FindByPattern(Patches.PatCharacterOt);
             if (ot.Count > 0)
             {
                 var (text, _, _) = Patches.DecodeAuto(index.Extract(ot[0], oodle));

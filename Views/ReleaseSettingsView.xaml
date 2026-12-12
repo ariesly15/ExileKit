@@ -1,0 +1,211 @@
+<UserControl x:Class="ExileKit.Views.ReleaseSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True">
+    <!-- 遮罩：点空白处关闭（Root_MouseLeftButtonDown 只认根 Grid 本身，点弹窗本体不关） -->
+    <Grid x:Name="Root" Background="#73000000" Focusable="True"
+          MouseLeftButtonDown="Root_MouseLeftButtonDown" PreviewKeyDown="Root_PreviewKeyDown">
+        <!-- MaxWidth + Stretch：宽窗口时固定 404 居中，窗口变窄时自动收缩，避免溢出被裁 -->
+        <Border MaxWidth="404" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Margin="20,0" Background="White" CornerRadius="12" Padding="22,18"
+                Effect="{StaticResource PopShadow}">
+            <StackPanel>
+                <TextBlock Text="释放设置" FontSize="16" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMain}" Margin="0,0,0,12" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="96" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 快捷键（点输入框后直接按组合键） -->
+                    <TextBlock Grid.Row="0" Text="开启快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <TextBox Grid.Row="0" Grid.Column="1" Height="28" Width="150"
+                             HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
+                             FontSize="13" Margin="0,0,0,8" PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                             Text="{Binding StartHotkey, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
+
+                    <TextBlock Grid.Row="1" Text="停止快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Height="28" Width="150"
+                             HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
+                             FontSize="13" Margin="0,0,0,8" PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                             Text="{Binding StopHotkey, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
+
+                    <!-- 执行次数：0 = 不限制 -->
+                    <TextBlock Grid.Row="2" Text="执行次数" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBox Width="80" Height="28" FontSize="13"
+                                 Text="{Binding CountText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <!-- 间隔时间 -->
+                    <TextBlock Grid.Row="3" Text="间隔时间" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBox Width="80" Height="28" FontSize="13"
+                                 Text="{Binding IntervalText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <!-- 三步之间的等待 -->
+                    <TextBlock Grid.Row="4" Text="① 悬停后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding HoverWaitText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="5" Text="点击前缓冲" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding MoveWaitText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="6" Text="② 点击后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,10" />
+                    <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding DialogWaitText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="#9CA3AF"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="点击坐标（相对游戏窗口的百分比）"
+                               FontSize="12.5" Foreground="{StaticResource SecondaryText}" Margin="0,2,0,8" />
+
+                    <!-- ① 魔物卡片 -->
+                    <TextBlock Grid.Row="8" Text="① 魔物卡片" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding HoverXText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,12,0" />
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding HoverYText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+
+                    <!-- ② X 按钮 -->
+                    <TextBlock Grid.Row="9" Text="② X 按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding RemoveXText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,12,0" />
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding RemoveYText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+
+                    <!-- ③ 确定按钮 -->
+                    <TextBlock Grid.Row="10" Text="③ 确定按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding OkXText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,12,0" />
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="64" Height="28" FontSize="13"
+                                 Text="{Binding OkYText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 校验提示（空文本自动收起，由 ViewModel 的 Hint 驱动） -->
+                <TextBlock Text="{Binding Hint}" FontSize="12" Foreground="{StaticResource AccentBrush}"
+                           TextWrapping="Wrap" Margin="0,10,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Hint}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <!-- 底部：左侧「预览 / 确定」+ 右侧取消/保存 -->
+                <Grid Margin="0,14,0,0">
+                    <Button HorizontalAlignment="Left" Style="{StaticResource AppWhiteButton}" Height="32" Width="90"
+                            Command="{Binding PreviewCommand}"
+                            ToolTip="预览三个点击位置；可拖动圆点或用方向键微调，点「确定」回填坐标">
+                        <Button.Content>
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="预览" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Previewing}" Value="True">
+                                                <Setter Property="Text" Value="确定" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button.Content>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Command="{Binding CancelCommand}"
+                                Style="{StaticResource AppWhiteButton}"
+                                Height="32" Width="90" Margin="0,0,8,0" />
+                        <Button Content="保存" Command="{Binding SaveCommand}"
+                                Style="{StaticResource AppBlueSolidButton}"
+                                Height="32" Width="90" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

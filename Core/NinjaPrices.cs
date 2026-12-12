@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>poe.ninja 返回的单只野兽行情。</summary>
     public sealed class NinjaBeastPrice

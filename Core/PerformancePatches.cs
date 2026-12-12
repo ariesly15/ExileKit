@@ -5,9 +5,9 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using RedBeastTool.Wpf;   // Log（与 Core 同项目，日志实现在此命名空间）
+using ExileKit;   // Log（与 Core 同项目，日志实现在此命名空间）
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>
     /// 性能类批量补丁：尸体隐藏、粒子数量、泥人（递进三档）、技能屏蔽、灵体技能去除。
@@ -36,7 +36,15 @@ namespace RedBeastTool.Core
         const string EnvAoPath = @"metadata/effects/environment/(?!league_affliction).*\.(ao|aoc)$";
         const string SpellAoPath = @"metadata/effects/spells/.*\.(ao|aoc)$";
         const string BloomPath = @"shaders/(bloomcutoff|bloomgather)\.hlsl$";
+        // 全量 dds：仅用于「还原兜底」和 IsPerfManaged 判定。
+        // 早期版本把这条用于正向替换，一次要改 14.5 万个贴图（含 UI 图标、字体图集、天空盒），
+        // 分散在 2.6 万个 bundle 里，重压缩按小时计，而且会把界面图标一起糊掉——是错误范围。
         const string DdsPath = @"\.dds$";
+        // 泥人「替换」只针对怪物与角色贴图：8394 个文件 / 3114 个 bundle（实测）。
+        // 全量 \.dds$ 是 144739 个文件 / 26681 个包——每个包都要解压+重压缩，按小时计，
+        // 而且会把 UI 图标、字体图集一起糊掉，属于错误范围。
+        // 想扩大效果（地形/环境）时再单独加：terrain+environment 是 21249 个文件 / 8090 个包。
+        const string DdsReplacePath = @"^art/(models|textures)/(monsters|characters)/.*\.dds$";
 
         // 尸体补丁三行（社区工具权威做法：复活时恢复渲染，召唤 BD 不受影响）
         const string CorpseOnDeath = "on_death = {RemoveEffects(); DisableRendering();}";
@@ -562,7 +570,9 @@ namespace RedBeastTool.Core
                 if (File.Exists(placeholderPath))
                 {
                     byte[] ph = File.ReadAllBytes(placeholderPath);
-                    var ddsFiles = session.FindFiles(DdsPath);
+                    // 只替换 3D 模型贴图：14.5 万个全量 dds 里绝大多数是 UI/图标/字体，替换它们又慢又会糊界面
+                    var ddsFiles = session.FindFiles(DdsReplacePath);
+                    Log.Info($"泥人贴图占位 · 命中 {ddsFiles.Count} 个 3D 贴图（不含 UI/2dart）");
                     int done = 0;
                     foreach (var path in ddsFiles)
                     {
@@ -609,18 +619,28 @@ namespace RedBeastTool.Core
             var map = LoadSkillMap(AppDomain.CurrentDomain.BaseDirectory, out _);
             var chosen = map.AllItems.Where(i => selected.Contains(i.Id)).ToList();
             var bossPrefixes = opt.BossProtect ? map.BossProtection : [];
-            int skipped = 0, done = 0;
+            // 全部条目合成一次索引扫描：原来每个条目各扫一遍 300 万条记录（选 30 个技能就是 30 次、
+            // 约 30s），现在一次遍历 + 字节前缀预筛即可拿到全部命中。
+            var queries = new List<PathQuery>(chosen.Count);
             foreach (var item in chosen)
+                queries.Add(new PathQuery(item.Id,
+                    Regex.Escape(item.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$"));
+            if (queries.Count > 0) session.ScanPaths(queries);
+
+            int skipped = 0, done = 0;
+            for (int qi = 0; qi < chosen.Count; qi++)
             {
+                var item = chosen[qi];
                 done++;
                 opt.Progress?.Invoke(Math.Min(95, done * 100 / Math.Max(1, chosen.Count)), featureName + " " + done + "/" + chosen.Count);
-                var files = session.FindFilesGrouped(Regex.Escape(item.PathPrefix).Replace(@"\*", ".*") + @".*\.(ao|aoc)$");
-                if (files.Count == 0)
+                var query = queries[qi];
+                if (query.Matches.Count == 0)
                 {
                     Log.Warn($"{featureName} · {item.Cn} 的路径在客户端不存在，已跳过：{item.PathPrefix}");
                     skipped++;
                     continue;
                 }
+                var files = session.ToGroupedPaths(query.Matches);   // 同 bundle 连续，2 槽解压缓存才高效
                 foreach (var path in files)
                 {
                     string low = path.ToLowerInvariant();

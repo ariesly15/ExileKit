@@ -1,0 +1,128 @@
+<UserControl x:Class="ExileKit.Views.SkillConfigDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True">
+    <Grid x:Name="Root" Background="#73000000" Focusable="True" KeyDown="Root_KeyDown">
+        <!-- MaxWidth + Stretch：宽窗口时固定 600 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
+        <Border MaxWidth="600" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Margin="20,0" Background="White" CornerRadius="12" Padding="20,16"
+                Effect="{StaticResource PopShadow}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextMain}" Margin="0,0,0,10" />
+
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Height="30" FontSize="12"
+                             Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="搜索中文名或英文名" />
+                    <TextBlock Text="搜索中文名 / 英文名" FontSize="11"
+                               Foreground="#B0B4BB" IsHitTestVisible="False" VerticalAlignment="Center"
+                               Margin="10,0,0,0" />
+                    <Button Grid.Column="1" Content="清空搜索" Command="{Binding ClearSearchCommand}"
+                            Style="{StaticResource TextButton}" FontSize="11" Margin="8,0,0,0" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" MinHeight="240">
+                    <ItemsControl ItemsSource="{Binding Shown}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <!-- 整行可点：CheckBox 不接管鼠标，点击交给 Border 统一切换 -->
+                                <Border CornerRadius="6" Padding="8,6" Margin="0,0,0,5"
+                                        Cursor="Hand" MouseLeftButtonUp="Row_MouseLeftButtonUp">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#F7F8FA" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#EDEFF3" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Style="{StaticResource CellTriCheck}"
+                                                  VerticalAlignment="Center" IsHitTestVisible="False"
+                                                  IsChecked="{Binding Checked, Mode=TwoWay}" />
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Cn}" FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource TextMain}" />
+                                                <TextBlock Text="{Binding En}" FontSize="10.5"
+                                                           Foreground="#9AA0A6" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding PathHint}" FontSize="10"
+                                                       Foreground="#B0B4BB" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding PathHint}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="3" Margin="0,12,0,0">
+                    <!-- 左侧按钮、右侧计数：Grid 双列让计数与按钮底部基线对齐并垂直居中 -->
+                    <Grid Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Button Content="全选当前结果" Command="{Binding SelectAllCommand}" Style="{StaticResource TextButton}" FontSize="11" />
+                            <Button Content="清空选择" Command="{Binding SelectNoneCommand}" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding CountInfo}" FontSize="11"
+                                   Foreground="#9AA0A6" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                    <!-- Boss 保护 + 小字解释（只对「技能屏蔽」显示） -->
+                    <CheckBox Content="自动保留 Boss 关键提示（推荐）"
+                              IsChecked="{Binding BossProtect}" Margin="0,0,0,4"
+                              ToolTip="屏蔽时跳过 Boss 起手/警示特效，避免看不到抬手提示">
+                        <CheckBox.Style>
+                            <Style TargetType="CheckBox" BasedOn="{StaticResource LabeledTriCheck}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding BossVisible}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </CheckBox.Style>
+                    </CheckBox>
+                    <TextBlock Text="勾选后，屏蔽会跳过 Boss 的起手与警示特效（如西鲁斯、奇美拉、谵妄）。不勾会把这些提示一起清掉，攻坚时看不到 Boss 抬手，容易暴毙。"
+                               FontSize="10" Foreground="#B0B4BB" TextWrapping="Wrap" LineHeight="15"
+                               Margin="20,0,0,8">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding BossVisible}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Command="{Binding CancelCommand}" Style="{StaticResource AppWhiteButton}"
+                                Height="32" Width="100" Margin="0,0,8,0" />
+                        <Button Content="确定" Command="{Binding OkCommand}" Style="{StaticResource AppPrimaryButton}"
+                                Height="32" Width="100" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

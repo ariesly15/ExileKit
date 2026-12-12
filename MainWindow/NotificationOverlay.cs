@@ -8,7 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
-namespace RedBeastTool.Wpf
+namespace ExileKit
 {
     /// <summary>
     /// 面向“工具在后台 / 游戏不在前台”场景的两类提示实现：

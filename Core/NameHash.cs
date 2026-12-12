@@ -1,6 +1,6 @@
 using System;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>_.index.bin 文件路径哈希（libbundle3 算法 1）。
     /// 与 E-farm worker.js zs() 逐位一致，已用 monstervarieties 记录验证。</summary>

@@ -1,8 +1,9 @@
-<Window x:Class="RedBeastTool.Wpf.MainWindow"
+<Window x:Class="ExileKit.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:ExileKit.Views"
         Title="ExileKit"
-        Width="480" Height="860" MinWidth="480" MaxWidth="480" MinHeight="520"
+        Width="540" Height="860" MinWidth="480" MaxWidth="640" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         Background="#F4F5F7"
         UseLayoutRounding="True"
@@ -19,7 +20,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
                 <Button x:Name="MiLoad" Click="BtnLoad_Click" Style="{StaticResource AppBlueSolidButton}"
-                        Height="30" Padding="12,0" FontSize="12.5">
+                        Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <!-- 文件夹图标 -->
                         <Path Width="13" Height="13" Stretch="Uniform" Stroke="White" StrokeThickness="1.5"
@@ -29,7 +30,7 @@
                     </StackPanel>
                 </Button>
                 <Button x:Name="MiRestore" Click="BtnRestore_Click" Style="{StaticResource AppWhiteButton}"
-                        Height="30" Padding="12,0" FontSize="12.5" Margin="8,0,0,0"
+                        Height="30" Padding="12,0" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"
                         ToolTip="用游戏目录 __POE_Tools_Backup 里的原版文件还原客户端（备份只保存本工具第一次写回前的状态）">
                     <StackPanel Orientation="Horizontal">
                         <!-- 回退箭头图标 -->
@@ -47,7 +48,7 @@
                            ToolTip="当前待写回客户端的改动数（与客户端实际状态比较）" />
                 <Button x:Name="BtnApplyTop" Click="BtnApplyTop_Click"
                         Style="{StaticResource AppPrimaryButton}" Height="30" Width="72"
-                        FontSize="12.5" IsEnabled="False"
+                        FontSize="12.5" IsEnabled="False" VerticalAlignment="Center"
                         ToolTip="把当前所有改动写回客户端（自动备份），写回前可预览差异" />
             </StackPanel>
         </Grid>
@@ -66,15 +67,11 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <RadioButton x:Name="TabGraphics" GroupName="maintab" IsChecked="True"
                                  Content="画面增强" Style="{StaticResource SegTab}"
                                  Checked="TabGraphics_Checked" />
-                    <RadioButton x:Name="TabBeasts" Grid.Column="1" GroupName="maintab"
-                                 Content="魔物显示" Style="{StaticResource SegTab}"
-                                 Checked="TabBeasts_Checked" />
-                    <RadioButton x:Name="TabSettings" Grid.Column="2" GroupName="maintab"
+                    <RadioButton x:Name="TabSettings" Grid.Column="1" GroupName="maintab"
                                  Content="设置" Style="{StaticResource SegTab}"
                                  Checked="TabSettings_Checked" />
                 </Grid>
@@ -86,499 +83,6 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- ============ 魔物显示页 ============ -->
-                <Grid x:Name="BeastsPage" Grid.RowSpan="2" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                <!-- ============ 筛选栏（卡片） ============ -->
-                <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource CardStroke}"
-                        BorderThickness="1" CornerRadius="10" Padding="12,6">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <!-- 左：名称过滤输入框 + 复制已选中名称（加载完成前禁用，避免误操作） -->
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left"
-                                    IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
-                            <Grid Width="120">
-                                <!-- 名称过滤：支持中英文（同时匹配中文名 Name 与英文名 NameEn） -->
-                                <TextBox x:Name="FilterBox" VerticalContentAlignment="Center"
-                                         Padding="4,1,4,0"
-                                         ToolTip="按名称过滤（中文或英文，包含即匹配）。清空 = 全部显示" />
-                                <TextBlock Text="输入名称过滤…" Foreground="#B7BDC6" FontSize="13"
-                                           IsHitTestVisible="False" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <!-- 固定右移，避免聚焦时位置跳动；同时给插入符留出位置，聚焦与否都不会被光标遮挡 -->
-                                            <Setter Property="Margin" Value="14,0,0,0" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-                            <!-- 复制已选中（勾选）魔物名称，多个用 | 分割 -->
-                            <Button x:Name="BtnCopyNames" Width="34" Height="34" Margin="8,0,0,0"
-                                    Style="{StaticResource AppWhiteButton}" Padding="0"
-                                    Focusable="False" Click="BtnCopyNames_Click"
-                                    ToolTip="复制已选中魔物名称">
-                                <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                           Foreground="#6B7280" HorizontalAlignment="Center" />
-                            </Button>
-                        </StackPanel>
-                        <!-- 右：释放（齿轮 = 设置，右侧文字 = 开始/停止），加载完成前禁用 -->
-                        <Border Grid.Column="1" Height="34" Background="White" CornerRadius="7"
-                                BorderBrush="{StaticResource CtrlStroke}" BorderThickness="1"
-                                IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="30" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Button x:Name="BtnReleaseSettings" Grid.Column="0" Height="32"
-                                        Style="{StaticResource AppSplitLeftButton}"
-                                        Background="Transparent" BorderBrush="Transparent" Padding="0"
-                                        Focusable="False" Click="BtnReleaseSettings_Click"
-                                        ToolTip="释放设置（快捷键 / 次数 / 间隔 / 点击坐标）">
-                                    <TextBlock Text="⚙" FontFamily="Segoe UI Symbol" FontSize="15"
-                                               Foreground="#6B7280" HorizontalAlignment="Center" />
-                                </Button>
-                                <Rectangle Grid.Column="0" Width="1" Fill="#E8EAEE" Margin="0,7"
-                                           HorizontalAlignment="Right" />
-                                <Button x:Name="BtnRelease" Grid.Column="1" Content="释放" Height="32"
-                                        Style="{StaticResource AppSplitRightButton}"
-                                        Background="Transparent" BorderBrush="Transparent" Padding="12,0"
-                                        Click="BtnRelease_Click"
-                                        ToolTip="开始释放（也可用设置里的开启快捷键）" />
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </Border>
-
-            <!-- ============ 数据区 ============ -->
-            <!-- 数据区（卡片：无外边框，仅白色底 + 圆角） -->
-            <Border x:Name="GridCard" Grid.Row="1" Background="White"
-                    BorderThickness="0" CornerRadius="10" ClipToBounds="True" Margin="0,10,0,0">
-                <Grid>
-                    <DataGrid x:Name="BeastGrid"
-                          Template="{StaticResource DataGridOverlayTemplate}"
-                          AutoGenerateColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="True"
-                          CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="False"
-                          HeadersVisibility="Column" ColumnHeaderHeight="40"
-                          MinColumnWidth="40" GridLinesVisibility="Horizontal"
-                          HorizontalGridLinesBrush="#F5F6F8"
-                          BorderThickness="0" Background="Transparent"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                          SelectionMode="Single" SelectionUnit="FullRow"
-                          PreviewMouseMove="BeastGrid_PreviewMouseMove"
-                          MouseLeave="BeastGrid_MouseLeave"
-                          MouseDoubleClick="BeastGrid_MouseDoubleClick">
-
-                    <DataGrid.Resources>
-                        <!-- 表头 -->
-                        <Style TargetType="DataGridColumnHeader">
-                            <Setter Property="Background" Value="#FAFAFB" />
-                            <Setter Property="Foreground" Value="#6B7280" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="FontSize" Value="12.5" />
-                            <Setter Property="Height" Value="40" />
-                            <Setter Property="Padding" Value="12,0,0,0" />
-                            <Setter Property="BorderBrush" Value="#EDEEF0" />
-                            <Setter Property="BorderThickness" Value="0,0,0,1" />
-                        </Style>
-                        <!-- 选中/悬停：浅色 -->
-                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#EAF1FB" />
-                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#1F2937" />
-                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#F2F5F9" />
-                        <!-- 单元格：去掉默认的逐格边框/焦点虚线框，选中只保留整行外框 -->
-                        <Style TargetType="DataGridCell">
-                            <Setter Property="BorderThickness" Value="0" />
-                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="DataGridCell">
-                                        <Border Background="{TemplateBinding Background}" BorderThickness="0"
-                                                SnapsToDevicePixels="True">
-                                            <ContentPresenter VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter Property="Background" Value="#EAF1FB" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                        <Style TargetType="DataGridRow">
-                            <Style.Triggers>
-                                <!-- 悬停：淡蓝，与白底行 / 红黄名称底色 / 页面灰底明显区分 -->
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#EEF5FC" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-
-                        <!-- 浏览器式悬浮滚动条：细圆角，平时隐藏，滚动/悬停右侧边缘时出现 -->
-                        <Style x:Key="OverlayScrollBar" TargetType="ScrollBar">
-                            <Setter Property="Width" Value="10" />
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ScrollBar">
-                                        <Grid Background="Transparent">
-                                            <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                                <Track.DecreaseRepeatButton>
-                                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
-                                                </Track.DecreaseRepeatButton>
-                                                <Track.IncreaseRepeatButton>
-                                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
-                                                </Track.IncreaseRepeatButton>
-                                                <Track.Thumb>
-                                                    <Thumb>
-                                                        <Thumb.Template>
-                                                            <ControlTemplate TargetType="Thumb">
-                                                                <Border x:Name="tb" Background="#1F2937" CornerRadius="2"
-                                                                        Opacity="0.22" Margin="3,1" />
-                                                                <ControlTemplate.Triggers>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter TargetName="tb" Property="Opacity" Value="0.42" />
-                                                                    </Trigger>
-                                                                    <Trigger Property="IsDragging" Value="True">
-                                                                        <Setter TargetName="tb" Property="Opacity" Value="0.55" />
-                                                                    </Trigger>
-                                                                </ControlTemplate.Triggers>
-                                                            </ControlTemplate>
-                                                        </Thumb.Template>
-                                                    </Thumb>
-                                                </Track.Thumb>
-                                            </Track>
-                                        </Grid>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBar}" />
-
-                        <!-- 行右键菜单：市集（国际服 / 国服），圆角卡片样式，去掉默认模板的竖线 -->
-                        <Style x:Key="RowMenuStyle" TargetType="ContextMenu">
-                            <!-- 关掉系统菜单阴影（矩形直角），改用模板内 PopShadow（圆角柔和） -->
-                            <Setter Property="ContextMenuService.HasDropShadow" Value="False" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ContextMenu">
-                                        <Border Background="White" BorderBrush="#E3E6EB" BorderThickness="1"
-                                                CornerRadius="9" Padding="5"
-                                                Effect="{StaticResource PopShadow}">
-                                            <ItemsPresenter />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                        <ContextMenu x:Key="RowMenu" Style="{StaticResource RowMenuStyle}">
-                            <ContextMenu.Resources>
-                                <Style TargetType="MenuItem">
-                                    <Setter Property="Foreground" Value="#1F2937" />
-                                    <Setter Property="FontSize" Value="12.5" />
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="MenuItem">
-                                                <Border x:Name="bd" Background="Transparent"
-                                                        CornerRadius="6" Padding="16,7" Margin="0,1">
-                                                    <ContentPresenter ContentSource="Header"
-                                                                      VerticalAlignment="Center"
-                                                                      RecognizesAccessKey="True" />
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsHighlighted" Value="True">
-                                                        <Setter TargetName="bd" Property="Background" Value="#EAF2FC" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsPressed" Value="True">
-                                                        <Setter TargetName="bd" Property="Background" Value="#DCEBFA" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </ContextMenu.Resources>
-                            <MenuItem Click="QueryCnPrice_Click">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <!-- 放大镜 -->
-                                        <Canvas Width="18" Height="18">
-                                            <Ellipse Canvas.Left="2" Canvas.Top="2" Width="11" Height="11"
-                                                     Stroke="#5B6472" StrokeThickness="1.6" />
-                                            <Path Stroke="#5B6472" StrokeThickness="1.6"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Data="M 12 12 L 16.5 16.5" />
-                                        </Canvas>
-                                        <TextBlock Text="查询价格（国服）" Margin="7,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Click="MarketCn_Click">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <!-- 外链箭头：方框 + 右上外跳箭头（表示跳转市集） -->
-                                        <Canvas Width="18" Height="18">
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5" StrokeLineJoin="Round"
-                                                  Data="M 8 5 H 4 V 15 H 14 V 11" />
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Data="M 9 10 L 16 3" />
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Data="M 11 3 H 16 V 8" />
-                                        </Canvas>
-                                        <TextBlock Text="跳转市集（国服）" Margin="7,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <Separator Margin="16,5" />
-                            <MenuItem Click="MarketGlobal_Click">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Canvas Width="18" Height="18">
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5" StrokeLineJoin="Round"
-                                                  Data="M 8 5 H 4 V 15 H 14 V 11" />
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Data="M 9 10 L 16 3" />
-                                            <Path Stroke="#5B6472" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Data="M 11 3 H 16 V 8" />
-                                        </Canvas>
-                                        <TextBlock Text="跳转市集（国际服）" Margin="7,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                        </ContextMenu>
-                    </DataGrid.Resources>
-
-                    <DataGrid.RowStyle>
-                        <Style TargetType="DataGridRow">
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="SnapsToDevicePixels" Value="True" />
-                            <!-- 选中整行外框：边框始终占 1px（仅颜色透明↔灰切换），选中时不再撑开/挤动行内容 -->
-                            <Setter Property="BorderBrush" Value="Transparent" />
-                            <Setter Property="BorderThickness" Value="1" />
-                            <!-- 右键菜单（定义在 Resources 里，Style Setter 内不能直接挂事件） -->
-                            <Setter Property="ContextMenu" Value="{StaticResource RowMenu}" />
-                            <Style.Triggers>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter Property="BorderBrush" Value="#9CA3AF" />
-                                </Trigger>
-                                <!-- 悬停：淡蓝，与白底行 / 红黄名称底色 / 页面灰底明显区分 -->
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#EEF5FC" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </DataGrid.RowStyle>
-
-                    <DataGrid.Columns>
-                        <DataGridTemplateColumn Width="52" CanUserSort="False" IsReadOnly="False">
-                            <!-- 第一列图标横向居中：表头去掉全局 12 左内边距，与数据行一起居中 -->
-                            <DataGridTemplateColumn.HeaderStyle>
-                                <Style TargetType="DataGridColumnHeader"
-                                       BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                    <Setter Property="Padding" Value="0" />
-                                    <Setter Property="HorizontalContentAlignment" Value="Center" />
-                                </Style>
-                            </DataGridTemplateColumn.HeaderStyle>
-                            <DataGridTemplateColumn.Header>
-                                <!-- 表头已去掉左内边距（HeaderStyle Padding=0），与数据行一起横向居中 -->
-                                <CheckBox x:Name="HdrShowChk" IsThreeState="True" IsChecked="False"
-                                          Style="{StaticResource CellTriCheck}"
-                                          Click="HdrShow_Click" VerticalAlignment="Center"
-                                          HorizontalAlignment="Center"
-                                          ToolTip="全部没选中" />
-                            </DataGridTemplateColumn.Header>
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <CheckBox IsChecked="{Binding Shown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              Style="{StaticResource CellTriCheck}"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="名称" Width="*" MinWidth="130" CanUserSort="False" IsReadOnly="True">
-                            <!-- 列头右侧筛选图标：点击展开「显示选项」下拉（初子 / 英文 / 用途） -->
-                            <DataGridTemplateColumn.HeaderTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" Background="Transparent">
-                                        <TextBlock Text="名称" VerticalAlignment="Center" />
-                                        <Grid Margin="6,0,0,0" VerticalAlignment="Center">
-                                            <Button Click="BtnNameFilter_Click" Cursor="Hand" Focusable="False"
-                                                    ToolTipService.InitialShowDelay="200"
-                                                    ToolTip="显示选项：初子 / 英文 / 用途"
-                                                    Padding="0" Foreground="#6B7280">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="bd" Width="24" Height="24" CornerRadius="12"
-                                                                Background="Transparent" SnapsToDevicePixels="True">
-                                                            <Path Width="14" Height="14" Stretch="Uniform"
-                                                                  Stroke="{TemplateBinding Foreground}" StrokeThickness="1.5"
-                                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                                  StrokeLineJoin="Round"
-                                                                  Data="M 2 3.2 H 14 L 9.6 8.6 V 13 L 6.4 11.4 V 8.6 Z" />
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#E8F1FB" />
-                                                                <Setter Property="Foreground" Value="#1E63B8" />
-                                                            </Trigger>
-                                                            <Trigger Property="IsPressed" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#C9DFF6" />
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                            </Button>
-                                            <!-- 有非默认项生效时给个小蓝点，避免用户忘了自己关过什么 -->
-                                            <Ellipse Width="6" Height="6" Fill="#1E63B8" IsHitTestVisible="False"
-                                                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                     Margin="0,1,1,0"
-                                                     Visibility="{Binding DisplayPrefsBadge, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                        </Grid>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.HeaderTemplate>
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <!-- 名称块背景色区分类型：初子→淡蓝，红→浅红，黄→淡黄，普通→灰（填满整个单元格）。
-                                         悬停整个 cell 300ms 后显示用途弹层（由 DataGrid MouseMove 统一控制） -->
-                                    <Border Background="{Binding TintBrush}" Padding="10,7" Tag="usecell">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
-                                                           TextWrapping="Wrap" />
-                                                <Border Grid.Column="1" Background="#185FA5" CornerRadius="3"
-                                                        Padding="4,1" Margin="6,0,0,0" VerticalAlignment="Top"
-                                                        Visibility="{Binding FirstBornTag}">
-                                                    <TextBlock Text="初子" FontSize="10" Foreground="White" />
-                                                </Border>
-                                            </Grid>
-                                            <TextBlock Text="{Binding NameEn}" FontSize="11" Opacity="0.55"
-                                                       TextWrapping="Wrap"
-                                                       Visibility="{Binding HasNameEn}" />
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="价格" Width="100" CanUserSort="False" IsReadOnly="True"
-                                                SortMemberPath="PriceChaos">
-                            <DataGridTemplateColumn.HeaderTemplate>
-                                <DataTemplate>
-                                <StackPanel Orientation="Horizontal" Background="Transparent">
-                                    <TextBlock Text="价格" VerticalAlignment="Center" />
-                                    <!-- 刷新行情：矢量环形箭头 + 圆形热区
-                                         静止=中性灰 · 悬停=浅蓝底/蓝图标 · 按下=加深+微缩 · 取价中=匀速自转 · 无数据=禁用淡出 -->
-                                    <Button Click="BtnPrice_Click" Cursor="Hand" Focusable="False"
-                                            ToolTipService.InitialShowDelay="200"
-                                            ToolTip="刷新魔物行情（poe.ninja · 国际服）"
-                                            Margin="6,0,0,0" Padding="0" VerticalAlignment="Center"
-                                            Foreground="#6B7280"
-                                            IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
-                                        <Button.Template>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="bd" Width="24" Height="24" CornerRadius="12"
-                                                        Background="Transparent" SnapsToDevicePixels="True">
-                                                    <!-- 环形箭头：300° 圆弧（顶部留 60° 缺口）+ 缺口内的箭头 -->
-                                                    <Path x:Name="ico" Width="15" Height="15" Stretch="Uniform"
-                                                          RenderTransformOrigin="0.5,0.5"
-                                                          Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7"
-                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                          StrokeLineJoin="Round"
-                                                          Data="M 12.98 3.82 A 6.5 6.5 0 1 1 6.87 1.60 M 5.94 0.65 L 8.45 1.32 L 6.32 2.81">
-                                                        <Path.RenderTransform>
-                                                            <RotateTransform x:Name="spin" Angle="0" />
-                                                        </Path.RenderTransform>
-                                                    </Path>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="bd" Property="Background" Value="#E8F1FB" />
-                                                        <Setter Property="Foreground" Value="#1E63B8" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsPressed" Value="True">
-                                                        <Setter TargetName="bd" Property="Background" Value="#C9DFF6" />
-                                                        <Setter Property="Foreground" Value="#14508F" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsEnabled" Value="False">
-                                                        <Setter Property="Opacity" Value="0.38" />
-                                                    </Trigger>
-                                                    <!-- 取价进行中：图标持续自转（1.1s / 圈） -->
-                                                    <DataTrigger Binding="{Binding PriceSpinning, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                 Value="True">
-                                                        <DataTrigger.EnterActions>
-                                                            <BeginStoryboard x:Name="SpinSb">
-                                                                <Storyboard>
-                                                                    <DoubleAnimation
-                                                                        Storyboard.TargetName="ico"
-                                                                        Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                                        From="0" To="360" Duration="0:0:1.1"
-                                                                        RepeatBehavior="Forever" />
-                                                                </Storyboard>
-                                                            </BeginStoryboard>
-                                                        </DataTrigger.EnterActions>
-                                                        <DataTrigger.ExitActions>
-                                                            <StopStoryboard BeginStoryboardName="SpinSb" />
-                                                        </DataTrigger.ExitActions>
-                                                    </DataTrigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Button.Template>
-                                    </Button>
-                                </StackPanel>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.HeaderTemplate>
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding PriceText}" VerticalAlignment="Center" Margin="12,0,0,0"
-                                               ToolTipService.InitialShowDelay="300"
-                                               ToolTip="{Binding PriceTooltip}" />
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
-                <!-- 空态引导（未加载 / 过滤后无结果） -->
-                <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" TextAlignment="Center"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Margin="24,0" FontSize="13" Foreground="#9AA0A6"
-                           Visibility="Collapsed" />
-                 </Grid>
-             </Border>
-
-                <!-- ============ 加载遮罩层：覆盖整个魔物页（含筛选栏与数据区），加载未完成时拦截交互 ============ -->
-                <Grid x:Name="BusyPanel" Grid.Row="0" Grid.RowSpan="2" Background="#A6FFFFFF"
-                      Visibility="Collapsed">
-                    <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <ProgressBar x:Name="BusyBar" Width="150" Height="5" IsIndeterminate="True" />
-                        <TextBlock x:Name="BusyText" Text="加载中..." Margin="0,12,0,0"
-                                   HorizontalAlignment="Center" TextAlignment="Center"
-                                   FontSize="15" FontWeight="SemiBold" Foreground="#4B5563" />
-                    </StackPanel>
-                </Grid>
-                </Grid><!-- /BeastsPage -->
-
-                <!-- ============ 画面增强页 ============ -->
                 <ScrollViewer x:Name="GraphicsPage" Grid.RowSpan="2"
                               VerticalScrollBarVisibility="Hidden"
                               Visibility="Visible">
@@ -591,7 +95,7 @@
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="0" x:Name="MinimapColorRow" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -711,7 +215,7 @@
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="0" x:Name="ViewDistRow" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -729,10 +233,14 @@
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                                             <TextBlock Text="视野距离" FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{StaticResource TextMain}" />
-                                            <TextBlock Text="倍数越大镜头越远（2–5）"
+                                            <TextBlock Text="开启后按档位拉远镜头（2–5 倍）"
                                                        FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </StackPanel>
+                                    <CheckBox x:Name="TglViewDist" Grid.Column="1" VerticalAlignment="Center"
+                                              Style="{StaticResource ToggleSwitch}"
+                                              Checked="TglViewDist_Changed" Unchecked="TglViewDist_Changed"
+                                              ToolTip="开启后按档位调整视野距离，关闭则保持客户端默认" />
                                 </Grid>
                                 <Grid Grid.Row="1" Margin="36,10,0,0">
                                     <Grid.ColumnDefinitions>
@@ -740,23 +248,17 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <!-- 第一项：保持客户端真实值（不改动视距）。初始不选中，等检测到真实值后再回显 -->
-                                    <RadioButton x:Name="ChipVdDefault" GroupName="viewdist"
-                                                 Content="默认" Style="{StaticResource ChipRadio}"
-                                                 Margin="0,0,6,0"
-                                                 Checked="ChipViewDist_Checked" Tag="0" />
-                                    <RadioButton x:Name="ChipVd2" Grid.Column="1" GroupName="viewdist" Content="2"
+                                    <RadioButton x:Name="ChipVd2" GroupName="viewdist" Content="2"
                                                  Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
                                                  Checked="ChipViewDist_Checked" Tag="2" />
-                                    <RadioButton x:Name="ChipVd3" Grid.Column="2" GroupName="viewdist" Content="3"
+                                    <RadioButton x:Name="ChipVd3" Grid.Column="1" GroupName="viewdist" Content="3"
                                                  Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
                                                  Checked="ChipViewDist_Checked" Tag="3" />
-                                    <RadioButton x:Name="ChipVd4" Grid.Column="3" GroupName="viewdist" Content="4"
+                                    <RadioButton x:Name="ChipVd4" Grid.Column="2" GroupName="viewdist" Content="4"
                                                  Style="{StaticResource ChipRadio}" Margin="0,0,6,0"
                                                  Checked="ChipViewDist_Checked" Tag="4" />
-                                    <RadioButton x:Name="ChipVd5" Grid.Column="4" GroupName="viewdist" Content="5"
+                                    <RadioButton x:Name="ChipVd5" Grid.Column="3" GroupName="viewdist" Content="5"
                                                  Style="{StaticResource ChipRadio}"
                                                  Checked="ChipViewDist_Checked" Tag="5" />
                                 </Grid>
@@ -892,6 +394,40 @@
                                                  Style="{StaticResource ChipRadio}"
                                                  Checked="ChipMud_Checked" Tag="3" />
                                 </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- 魔物显示 -->
+                        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                        <Ellipse Fill="#FCEBEB" />
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Data="M 2 12 V 6.5 L 7 2 L 12 6.5 V 12 Z M 5 12 V 8.5 H 9 V 12"
+                                              Stroke="#C62828" StrokeThickness="1.3" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="魔物显示" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextMain}" />
+                                        <TextBlock x:Name="BeastCountText" Text="按清单隐藏指定魔物，保留要抓的"
+                                                   FontSize="11" Foreground="#9AA0A6" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="BtnBeastConfig" Grid.Column="1" Content="配置" Click="BtnBeastConfig_Click"
+                                        Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
+                                        Margin="0,0,8,0" FontSize="11" />
+                                <CheckBox x:Name="TglBeastShow" Grid.Column="2" VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitch}"
+                                          Checked="TglBeastShow_Changed" Unchecked="TglBeastShow_Changed"
+                                          ToolTip="开启后按配置清单隐藏指定魔物；关闭 = 全部恢复显示" />
                             </Grid>
                         </Border>
 
@@ -1140,7 +676,7 @@
                 <TextBlock x:Name="StatusText" Grid.Row="0" Text=""
                            VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"
                            TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                           MaxWidth="452" Margin="0,10,0,2" Visibility="Collapsed"
+                           MaxWidth="608" Margin="0,10,0,2" Visibility="Collapsed"
                            ToolTipService.InitialShowDelay="300"
                            Foreground="{StaticResource SecondaryText}">
                     <TextBlock.ToolTip>
@@ -1151,7 +687,7 @@
                 <TextBlock x:Name="DirText" Grid.Row="1" Text=""
                            VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"
                            TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                           MaxWidth="452" Margin="0,10,0,0"
+                           MaxWidth="608" Margin="0,10,0,0"
                            ToolTipService.InitialShowDelay="300"
                            Foreground="{StaticResource SecondaryText}">
                     <TextBlock.ToolTip>
@@ -1171,614 +707,62 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
+            <!-- ============ 加载遮罩层：覆盖整个内容区（Tab / 页面 / 状态栏），加载未完成时拦截交互 ============ -->
+            <Grid x:Name="BusyPanel" Grid.Row="0" Grid.RowSpan="3" Background="#A6FFFFFF"
+                  Visibility="Collapsed">
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ProgressBar x:Name="BusyBar" Width="150" Height="5" IsIndeterminate="True" />
+                    <TextBlock x:Name="BusyText" Text="加载中..." Margin="0,12,0,0"
+                               HorizontalAlignment="Center" TextAlignment="Center"
+                               FontSize="15" FontWeight="SemiBold" Foreground="#4B5563" />
+                </StackPanel>
+            </Grid>
+
         </Grid>
     </DockPanel>
 
-    <!-- 名称列头「显示选项」下拉：窗口级 Popup（GridCard 有 ClipToBounds，内联会被裁剪）。
-         PlacementTarget 由 BtnNameFilter_Click 在点击时指定（列头按钮在 DataTemplate 内，XAML 里无法按名字引用）。 -->
-    <Popup x:Name="NameFilterPopup" AllowsTransparency="True" StaysOpen="False"
-           Placement="Bottom" HorizontalOffset="-8" VerticalOffset="2"
-           PopupAnimation="Fade" Closed="NameFilterPopup_Closed">
-        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
-                BorderThickness="1" CornerRadius="8" Margin="8" Padding="12,10"
-                Width="222" Effect="{StaticResource PopShadow}">
-            <StackPanel>
-                <TextBlock Text="显示选项" FontSize="11" Foreground="#9AA0A6" Margin="2,0,0,2" />
-                <Grid Margin="2,8,2,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <TextBlock Text="展示初子" FontSize="12.5" Foreground="#374151" />
-                        <TextBlock Text="魔物园击杀获得 · 4 个" FontSize="11" Foreground="#9AA0A6" />
-                    </StackPanel>
-                    <CheckBox x:Name="OptFirstBorn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
-                              VerticalAlignment="Center" Focusable="False"
-                              Checked="DisplayOpt_Changed" Unchecked="DisplayOpt_Changed"
-                              ToolTip="这四个不会在刷图出现，默认隐藏；开启后置顶显示" />
-                </Grid>
-                <Rectangle Height="1" Fill="#EDEEF0" Margin="2,4" />
-                <Grid Margin="2,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="展示英文" FontSize="12.5" Foreground="#374151"
-                               VerticalAlignment="Center" />
-                    <CheckBox x:Name="OptNameEn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
-                              VerticalAlignment="Center" Focusable="False"
-                              Checked="DisplayOpt_Changed" Unchecked="DisplayOpt_Changed"
-                              ToolTip="名称下方的英文名；关闭后仍可按英文名过滤" />
-                </Grid>
-                <Rectangle Height="1" Fill="#EDEEF0" Margin="2,4" />
-                <Grid Margin="2,4,2,2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="展示用途" FontSize="12.5" Foreground="#374151"
-                               VerticalAlignment="Center" />
-                    <CheckBox x:Name="OptUse" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
-                              VerticalAlignment="Center" Focusable="False"
-                              Checked="DisplayOpt_Changed" Unchecked="DisplayOpt_Changed"
-                              ToolTip="悬停名称 300ms 显示用途浮层；关闭后不再弹出" />
-                </Grid>
-            </StackPanel>
-        </Border>
-    </Popup>
-
-    <!-- 用途弹层（全窗口唯一，悬停名称 cell 时在鼠标旁显示；放在 DockPanel 外，不参与其排列） -->
-    <Popup x:Name="UsePopup" AllowsTransparency="True" StaysOpen="True"
-           PlacementTarget="{Binding ElementName=BeastGrid}"
-           Placement="MousePoint" HorizontalOffset="18" VerticalOffset="-14"
-           PopupAnimation="Fade">
-        <Border Background="White" BorderBrush="{StaticResource CardStroke}"
-                BorderThickness="1" CornerRadius="8" Margin="8" Padding="12,10"
-                MaxWidth="340" Effect="{StaticResource PopShadow}">
-            <StackPanel>
-                <TextBlock Text="用途" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
-                <TextBlock x:Name="UsePopupText" FontSize="12.5" TextWrapping="Wrap"
-                           Foreground="#374151" MaxWidth="316" LineHeight="19" />
-            </StackPanel>
-        </Border>
-    </Popup>
-
     <!-- ============ 应用预览弹窗：与纯净客户端比较的改动清单 ============ -->
-    <Grid x:Name="PreviewOverlay" Visibility="Collapsed" Background="#73000000"
-          KeyDown="PreviewOverlay_KeyDown">
-        <Border Width="452" MaxHeight="660" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" CornerRadius="12" Padding="20,16"
-                Effect="{StaticResource PopShadow}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- 标题 -->
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
-                    <Grid Width="22" Height="22">
-                        <Ellipse Fill="#FCEBEB" />
-                        <Path Width="11" Height="11" Stretch="Uniform"
-                              Data="M 6 1.5 L 10.5 5.5 V 10.5 H 1.5 V 5.5 Z M 4 10 V 7 H 8 V 10"
-                              Stroke="#C62828" StrokeThickness="1.4" StrokeLineJoin="Round" />
-                    </Grid>
-                    <TextBlock Text="应用改动" FontSize="16" FontWeight="SemiBold"
-                               Foreground="{StaticResource TextMain}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                </StackPanel>
-                <TextBlock x:Name="PreviewSubtitle" Grid.Row="0" Text="" FontSize="11.5"
-                           Foreground="{StaticResource SecondaryText}" Margin="32,26,0,0" />
-
-                <!-- 改动清单 -->
-                <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
-                    <ItemsControl x:Name="PreviewList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="#F7F8FA" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border VerticalAlignment="Top" CornerRadius="4" Padding="6,2"
-                                                Background="{Binding TagBrush}">
-                                            <TextBlock Text="{Binding Tag}" FontSize="10" Foreground="White" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                            <TextBlock Text="{Binding File}" FontSize="11.5" FontWeight="SemiBold"
-                                                       Foreground="{StaticResource TextMain}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding File}" />
-                                            <TextBlock Text="{Binding Summary}" FontSize="10.5"
-                                                       Foreground="{StaticResource SecondaryText}"
-                                                       TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-
-                <!-- 底部 -->
-                <StackPanel Grid.Row="2" Margin="0,10,0,0">
-                    <TextBlock Text="写回前把原版文件备份到游戏目录「__POE_Tools_Backup」（已有的不重复覆盖），可随时「还原」到最初状态。勾选「强制备份」会清除旧备份，以当前客户端重新建立。"
-                               FontSize="10.5" Foreground="#9AA0A6" TextWrapping="Wrap" LineHeight="16" />
-                    <TextBlock Text="备份只保留本工具第一次写回前的原版文件；若客户端此前已被其他工具（如易刷）改过，需用游戏自带「修复/校验文件」才能回到纯净原版。"
-                               FontSize="10.5" Foreground="#B7BBC1" TextWrapping="Wrap" LineHeight="16"
-                               Margin="0,4,0,10" />
-                    <!-- 游戏更新后旧备份对应的是旧版本客户端，需要清掉并以当前客户端重新备份 -->
-                    <CheckBox x:Name="ForceBackupCheck" Content="强制备份"
-                              Style="{StaticResource LabeledTriCheck}"
-                              HorizontalAlignment="Right" VerticalContentAlignment="Center"
-                              Margin="0,0,2,10"
-                              ToolTip="游戏更新后推荐强制备份一次"
-                              ToolTipService.Placement="Left"
-                              ToolTipService.HorizontalOffset="6"
-                              ToolTipService.ShowDuration="6000" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="取消" Click="PreviewCancel_Click"
-                                Style="{StaticResource AppWhiteButton}"
-                                Height="32" Width="100" Margin="0,0,8,0" />
-                        <Button x:Name="PreviewOk" Content="确认写回" Click="PreviewConfirm_Click"
-                                Style="{StaticResource AppPrimaryButton}"
-                                Height="32" Width="100" />
-                    </StackPanel>
-                </StackPanel>
-            </Grid>
-        </Border>
+    <!-- 清单与按钮状态在 Views/PreviewDialog + ViewModels/PreviewVm；宿主只负责生成计划与执行写回。 -->
+    <Grid x:Name="PreviewOverlay" Visibility="Collapsed" Focusable="True">
+        <views:PreviewDialog x:Name="PreviewView" />
     </Grid>
 
     <!-- ============ 国服价格查询弹窗（右键「查询价格（国服）」） ============ -->
-    <Grid x:Name="PriceOverlay" Visibility="Collapsed" Background="#73000000" Focusable="True"
-          KeyDown="PriceOverlay_KeyDown" MouseLeftButtonDown="PriceOverlay_Backdrop">
-        <Border Width="432" MaxHeight="640" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" CornerRadius="12" Padding="20,16"
-                Effect="{StaticResource PopShadow}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- 标题 -->
-                <StackPanel Grid.Row="0" Orientation="Horizontal">
-                    <Grid Width="22" Height="22" VerticalAlignment="Top" Margin="0,2,0,0">
-                        <Ellipse Fill="#FCEBEB" />
-                        <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets" FontSize="11"
-                                   Foreground="#C62828"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Grid>
-                    <StackPanel Margin="10,0,0,0">
-                        <TextBlock Text="国服价格" FontSize="16" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextMain}" />
-                        <TextBlock x:Name="PriceSubtitle" Text="" FontSize="11.5"
-                                   Foreground="{StaticResource SecondaryText}" Margin="0,2,0,0"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- 统计：中位数 / 平均数 / 样本 -->
-                <Border Grid.Row="1" Background="#F7F8FA" CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="中位数" FontSize="10.5" Foreground="#9AA0A6" />
-                            <TextBlock x:Name="PriceMedian" Text="—" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="平均数" FontSize="10.5" Foreground="#9AA0A6" />
-                            <TextBlock x:Name="PriceAverage" Text="—" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="样本 / 挂单" FontSize="10.5" Foreground="#9AA0A6" />
-                            <TextBlock x:Name="PriceSample" Text="—" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!-- 挂单列表 -->
-                <Grid Grid.Row="2" Margin="0,10,0,0">
-                    <!-- 第一页固定 10 条，直接全量展开，不出现滚动条 -->
-                    <ScrollViewer x:Name="PriceScroll" VerticalScrollBarVisibility="Disabled"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <ItemsControl x:Name="PriceList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="#F7F8FA" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Price}" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{StaticResource TextMain}"
-                                                       VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Grid.Column="1" Text="{Binding ChaosText}" FontSize="11"
-                                                       Foreground="{StaticResource SecondaryText}"
-                                                       VerticalAlignment="Center" Margin="22,0,0,0" />
-                                            <TextBlock Grid.Column="3" Text="{Binding Seller}" FontSize="11"
-                                                       Foreground="{StaticResource SecondaryText}"
-                                                       VerticalAlignment="Center" MaxWidth="170"
-                                                       HorizontalAlignment="Right"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding Seller}" />
-                                            <TextBlock Grid.Column="4" Text="{Binding Time}" FontSize="11"
-                                                       Foreground="#9AA0A6" VerticalAlignment="Center"
-                                                       HorizontalAlignment="Right" Margin="12,0,0,0" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-
-                    <!-- 空态 / 加载态 / 错误态 -->
-                    <TextBlock x:Name="PriceEmpty" Text="正在查询…" FontSize="12.5"
-                               Foreground="#9AA0A6" TextWrapping="Wrap" TextAlignment="Center"
-                               Margin="8,30,8,30" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Grid>
-
-                <!-- 底部 -->
-                <StackPanel Grid.Row="3" Margin="0,10,0,0">
-                    <TextBlock x:Name="PriceHint" Text="" FontSize="10.5" Foreground="#B0B4BB"
-                               TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,10" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="关闭" Click="PriceClose_Click"
-                                Style="{StaticResource AppWhiteButton}"
-                                Height="32" Width="100" Margin="0,0,8,0" />
-                        <Button x:Name="PriceRefreshBtn" Content="重新查询" Click="PriceRefresh_Click"
-                                Style="{StaticResource AppPrimaryButton}"
-                                Height="32" Width="100" />
-                    </StackPanel>
-                </StackPanel>
-            </Grid>
-        </Border>
+    <!-- 统计 / 挂单 / 空态都在 Views/PriceDialog + ViewModels/PriceVm；宿主只负责发起查询与收起遮罩。 -->
+    <Grid x:Name="PriceOverlay" Visibility="Collapsed" Focusable="True">
+        <views:PriceDialog x:Name="PriceView" />
     </Grid>
 
     <!-- ============ 操作结果弹窗（窗口内上层：半透明遮罩 + 居中卡片） ============
          成功/失败结果从这里出，不再占用底部状态栏。点「确认」或按 Enter/Esc 关闭。 -->
-    <Grid x:Name="ResultOverlay" Visibility="Collapsed" Background="#73000000"
-          KeyDown="ResultOverlay_KeyDown">
-        <Border Width="320" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" CornerRadius="12" Padding="24,20"
-                Effect="{StaticResource PopShadow}">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                    <Grid Width="22" Height="22">
-                        <Ellipse x:Name="ResultIconBg" Fill="#E7F6EC" />
-                        <Path x:Name="ResultIcon" Width="12" Height="12" Stretch="Uniform"
-                              Stroke="#16A34A" StrokeThickness="2"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                              Data="M 1.6 6.4 L 4.6 9.4 L 10.2 2.6" />
-                    </Grid>
-                    <TextBlock x:Name="ResultTitle" Text="成功" FontSize="16" FontWeight="SemiBold"
-                               Foreground="#16A34A" VerticalAlignment="Center" Margin="10,0,0,0" />
-                </StackPanel>
-                <TextBlock x:Name="ResultText" Text="" TextWrapping="Wrap" FontSize="13.5"
-                           Foreground="#374151" LineHeight="20" Margin="0,0,0,22" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <!-- 取消：仅在「确认类」弹窗出现（HideResult 只关闭、不执行） -->
-                    <Button x:Name="ResultCancel" Content="取消" Click="HideResult"
-                            Style="{StaticResource AppWhiteButton}"
-                            Height="32" Width="100" Margin="0,0,8,0" Visibility="Collapsed" />
-                    <Button x:Name="ResultOk" Content="确认" Click="ResultOk_Click"
-                            Style="{StaticResource AppBlueSolidButton}"
-                            Height="32" Width="100" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
+    <Grid x:Name="ResultOverlay" Visibility="Collapsed">
+        <views:ResultDialog x:Name="ResultView" />
     </Grid>
 
-    <!-- ============ 释放设置弹窗（齿轮图标打开） ============ -->
-    <Grid x:Name="ReleaseOverlay" Visibility="Collapsed" Background="#73000000" Focusable="True"
-          MouseLeftButtonDown="ReleaseOverlay_Backdrop" PreviewKeyDown="ReleaseOverlay_PreviewKeyDown">
-        <Border Width="404" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" CornerRadius="12" Padding="22,18"
-                Effect="{StaticResource PopShadow}">
-            <StackPanel>
-                <TextBlock Text="释放设置" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMain}" Margin="0,0,0,12" />
-
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="96" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <!-- 快捷键（点输入框后直接按组合键） -->
-                    <TextBlock Grid.Row="0" Text="开启快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <TextBox x:Name="HkStartBox" Grid.Row="0" Grid.Column="1" Height="28" Width="150"
-                             HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
-                             FontSize="13" Margin="0,0,0,8" PreviewKeyDown="HotkeyBox_PreviewKeyDown"
-                             ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
-
-                    <TextBlock Grid.Row="1" Text="停止快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <TextBox x:Name="HkStopBox" Grid.Row="1" Grid.Column="1" Height="28" Width="150"
-                             HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
-                             FontSize="13" Margin="0,0,0,8" PreviewKeyDown="HotkeyBox_PreviewKeyDown"
-                             ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
-
-                    <!-- 执行次数：0 = 不限制 -->
-                    <TextBlock Grid.Row="2" Text="执行次数" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBox x:Name="TxtReleaseCount" Width="80" Height="28" FontSize="13" />
-                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <!-- 间隔时间 -->
-                    <TextBlock Grid.Row="3" Text="间隔时间" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBox x:Name="TxtReleaseInterval" Width="80" Height="28" FontSize="13" />
-                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <!-- 三步之间的等待 -->
-                    <TextBlock Grid.Row="4" Text="① 悬停后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBox x:Name="TxtHoverWait" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="5" Text="点击前缓冲" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBox x:Name="TxtMoveWait" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="6" Text="② 点击后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,10" />
-                    <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBox x:Name="TxtDialogWait" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="点击坐标（相对游戏窗口的百分比）"
-                               FontSize="12.5" Foreground="{StaticResource SecondaryText}" Margin="0,2,0,8" />
-
-                    <!-- ① 魔物卡片 -->
-                    <TextBlock Grid.Row="8" Text="① 魔物卡片" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtHoverX" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtHoverY" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,0,0" />
-                    </StackPanel>
-
-                    <!-- ② X 按钮 -->
-                    <TextBlock Grid.Row="9" Text="② X 按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,8" />
-                    <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtRemoveX" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtRemoveY" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,0,0" />
-                    </StackPanel>
-
-                    <!-- ③ 确定按钮 -->
-                    <TextBlock Grid.Row="10" Text="③ 确定按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtOkX" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox x:Name="TxtOkY" Width="64" Height="28" FontSize="13" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
-                                   VerticalAlignment="Center" Margin="4,0,0,0" />
-                    </StackPanel>
-                </Grid>
-
-                <!-- 校验提示（保存失败时显示） -->
-                <TextBlock x:Name="TxtReleaseHint" FontSize="12" Foreground="{StaticResource AccentBrush}"
-                           TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
-
-                <!-- 底部：左侧「预览」+ 右侧取消/保存 -->
-                <Grid Margin="0,14,0,0">
-                    <Button x:Name="BtnReleasePreview" Content="预览" Click="BtnReleasePreview_Click"
-                            HorizontalAlignment="Left" Style="{StaticResource AppWhiteButton}" Height="32" Width="90"
-                            ToolTip="预览三个点击位置；可拖动圆点或用方向键微调，点「确定」回填坐标" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="取消" Click="HideReleaseSettings" Style="{StaticResource AppWhiteButton}"
-                                Height="32" Width="90" Margin="0,0,8,0" />
-                        <Button Content="保存" Click="SaveReleaseSettings" Style="{StaticResource AppBlueSolidButton}"
-                                Height="32" Width="90" />
-                    </StackPanel>
-                </Grid>
-            </StackPanel>
-        </Border>
+    <!-- ============ 释放设置弹窗（魔物配置弹窗里的齿轮按钮打开） ============ -->
+    <!-- ZIndex 高于魔物/技能配置弹窗：入口在魔物弹窗里，必须浮在它之上。
+         宿主只负责显示/隐藏与窗口级 Esc；表单与校验都在 Views/ReleaseSettingsView + ReleaseSettingsVm。 -->
+    <Grid x:Name="ReleaseOverlay" Panel.ZIndex="10" Visibility="Collapsed" Focusable="True">
+        <views:ReleaseSettingsView x:Name="ReleaseView" />
     </Grid>
 
-    <!-- ============ 技能配置弹窗（技能屏蔽 / 灵体去除共用） ============ -->
-    <Grid x:Name="SkillConfigOverlay" Visibility="Collapsed" Background="#73000000"
-          KeyDown="SkillConfigOverlay_KeyDown">
-        <!-- MaxWidth + Stretch：宽窗口时固定 560 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
-        <Border MaxWidth="560" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="24,0" Background="White" CornerRadius="12" Padding="20,16"
-                Effect="{StaticResource PopShadow}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+    <!-- ============ 魔物显示配置弹窗 ============ -->
+    <!-- 表格、名称过滤、用途弹层与显示选项下拉都在 Views/BeastConfigDialog；
+         宿主只负责数据筛选、待应用计数、行情请求、市集跳转与收起遮罩。 -->
+    <Grid x:Name="BeastConfigOverlay" Visibility="Collapsed" Focusable="True">
+        <views:BeastConfigDialog x:Name="BeastConfigView" />
+    </Grid>
 
-                <TextBlock x:Name="SkillConfigTitle" Text="技能屏蔽" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMain}" Margin="0,0,0,10" />
-
-                <Grid Grid.Row="1" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SkillSearchBox" Height="30" FontSize="12"
-                             ToolTip="搜索中文名或英文名" TextChanged="SkillSearchBox_TextChanged" />
-                    <TextBlock x:Name="SkillSearchHint" Text="搜索中文名 / 英文名" FontSize="11"
-                               Foreground="#B0B4BB" IsHitTestVisible="False" VerticalAlignment="Center"
-                               Margin="10,0,0,0" />
-                    <Button Grid.Column="1" Content="清空搜索" Click="SkillClearSearch_Click"
-                            Style="{StaticResource TextButton}" FontSize="11" Margin="8,0,0,0" />
-                </Grid>
-
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" MinHeight="240">
-                    <ItemsControl x:Name="SkillItemList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <!-- 整行可点：CheckBox 不接管鼠标，点击交给 Border 统一切换 -->
-                                <Border CornerRadius="6" Padding="8,6" Margin="0,0,0,5"
-                                        Cursor="Hand" MouseLeftButtonUp="SkillRow_Click">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#F7F8FA" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="#EDEFF3" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <CheckBox Style="{StaticResource CellTriCheck}"
-                                                  VerticalAlignment="Center" IsHitTestVisible="False"
-                                                  IsChecked="{Binding Checked, Mode=TwoWay}" />
-                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Cn}" FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="{StaticResource TextMain}" />
-                                                <TextBlock Text="{Binding En}" FontSize="10.5"
-                                                           Foreground="#9AA0A6" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding PathHint}" FontSize="10"
-                                                       Foreground="#B0B4BB" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding PathHint}" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-
-                <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                    <!-- 左侧按钮、右侧计数：Grid 双列让计数与按钮底部基线对齐并垂直居中 -->
-                    <Grid Margin="0,0,0,8">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Button Content="全选当前结果" Click="SkillSelectAll_Click" Style="{StaticResource TextButton}" FontSize="11" />
-                            <Button Content="清空选择" Click="SkillSelectNone_Click" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
-                        </StackPanel>
-                        <TextBlock x:Name="SkillCountInfo" Text="已选 0 · 显示 0" FontSize="11"
-                                   Foreground="#9AA0A6" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    </Grid>
-                    <!-- Boss 保护 + 小字解释 -->
-                    <CheckBox x:Name="BossProtectCheck" Content="自动保留 Boss 关键提示（推荐）"
-                              Style="{StaticResource LabeledTriCheck}" Margin="0,0,0,4"
-                              IsChecked="True" ToolTip="屏蔽时跳过 Boss 起手/警示特效，避免看不到抬手提示" />
-                    <TextBlock x:Name="BossProtectHint"
-                               Text="勾选后，屏蔽会跳过 Boss 的起手与警示特效（如西鲁斯、奇美拉、谵妄）。不勾会把这些提示一起清掉，攻坚时看不到 Boss 抬手，容易暴毙。"
-                               FontSize="10" Foreground="#B0B4BB" TextWrapping="Wrap" LineHeight="15"
-                               Margin="20,0,0,8" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="取消" Click="SkillConfigCancel_Click" Style="{StaticResource AppWhiteButton}"
-                                Height="32" Width="100" Margin="0,0,8,0" />
-                        <Button Content="确定" Click="SkillConfigOk_Click" Style="{StaticResource AppPrimaryButton}"
-                                Height="32" Width="100" />
-                    </StackPanel>
-                </StackPanel>
-            </Grid>
-        </Border>
+    <!-- ============ 技能 / 灵体配置弹窗 ============ -->
+    <!-- 条目、搜索、计数与 Boss 保护在 Views/SkillConfigDialog + ViewModels/SkillConfigVm；
+         宿主只负责读静态技能表、实测路径、写回选中集合与收起遮罩。 -->
+    <Grid x:Name="SkillConfigOverlay" Visibility="Collapsed" Focusable="True">
+        <views:SkillConfigDialog x:Name="SkillConfigView" />
     </Grid>
 
     <!-- ============ 写入反馈遮罩（方案 B：全窗遮罩 + 进度 + 日志） ============ -->
-    <Grid x:Name="WriteBusyOverlay" Visibility="Collapsed" Background="#E6FFFFFF">
-        <Border Width="420" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="White" BorderBrush="{StaticResource CardStroke}" BorderThickness="1"
-                CornerRadius="12" Padding="24,20" Effect="{StaticResource PopShadow}">
-            <StackPanel>
-                <TextBlock Text="正在写入客户端文件" FontSize="15" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMain}" HorizontalAlignment="Center" />
-                <TextBlock x:Name="WriteBusyMsg" Text="准备中…" FontSize="11.5"
-                           Foreground="{StaticResource SecondaryText}" Margin="0,12,0,6" />
-                <ProgressBar x:Name="WriteBusyBar" Height="8" Minimum="0" Maximum="100" Value="0" />
-                <TextBlock x:Name="WriteBusyPct" Text="0%" FontSize="11" Foreground="#9AA0A6"
-                           HorizontalAlignment="Right" Margin="0,4,0,0" />
-                <Border Background="#F7F8FA" CornerRadius="8" Padding="10" Margin="0,14,0,0" Height="110">
-                    <ScrollViewer x:Name="WriteBusyLogScroll" VerticalScrollBarVisibility="Hidden"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <TextBlock x:Name="WriteBusyLog" Text="" FontSize="10.5" Foreground="#5F6368"
-                                   FontFamily="Consolas" TextWrapping="Wrap" LineHeight="16" />
-                    </ScrollViewer>
-                </Border>
-                <TextBlock Text="写入期间请勿关闭软件或启动游戏。大量文件可能需要几分钟。"
-                           FontSize="10.5" Foreground="#B0B4BB" TextWrapping="Wrap" Margin="0,12,0,0" />
-            </StackPanel>
-        </Border>
+    <Grid x:Name="WriteBusyOverlay" Visibility="Collapsed">
+        <views:WriteBusyView x:Name="WriteBusyView" />
     </Grid>
     </Grid>
 </Window>

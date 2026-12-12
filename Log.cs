@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace RedBeastTool.Wpf
+namespace ExileKit
 {
     /// <summary>轻量文件日志：写入 exe 目录 logs\yyyy-MM-dd.log。</summary>
     public static class Log

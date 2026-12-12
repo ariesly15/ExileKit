@@ -1,8 +1,9 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace RedBeastTool.Core
+namespace ExileKit.Core
 {
     /// <summary>Oodle 压缩库封装。oo2core.dll 随程序发布，与 exe 同目录
     /// （老枚举：Mermaid=9）。Decompress 为 14 参签名。</summary>
@@ -70,6 +71,18 @@ namespace RedBeastTool.Core
             return dst;
         }
 
+        /// <summary>解压到调用方提供的缓冲（dst.Length 必须 &gt;= uncompressedSize），返回实际长度。
+        /// 配合 ArrayPool 复用 256KB chunk 缓冲：原来每解压一个 chunk 就在 LOH 上新建一个
+        /// 256KB 数组（>85KB 即 LOH），一次写回几万个 chunk 会持续制造 LOH 垃圾与压缩压力。</summary>
+        public int DecompressInto(byte[] src, int srcLen, byte[] dst, int uncompressedSize)
+        {
+            long n = OodleLZ_Decompress(src, srcLen, dst, uncompressedSize,
+                1, 0, 0, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0);
+            if (n != uncompressedSize)
+                throw new IOException($"Oodle 解压失败: got {n}, want {uncompressedSize}");
+            return (int)n;
+        }
+
         /// <summary>codec: 本 dll 枚举 8=Kraken 9=Mermaid 13=Leviathan；level 4=Normal。</summary>
         public byte[] Compress(byte[] src, int codec = 9, int level = 4)
         {
@@ -80,6 +93,18 @@ namespace RedBeastTool.Core
             var outp = new byte[n];
             Buffer.BlockCopy(dst, 0, outp, 0, (int)n);
             return outp;
+        }
+
+        /// <summary>压缩到 ArrayPool 缓冲，返回 (缓冲, 实际长度)。缓冲长度可能大于实际长度，
+        /// 调用方用完必须 ArrayPool&lt;byte&gt;.Shared.Return(buf)。
+        /// 省掉 Compress() 里「先分配 srcLen+64KB 再拷贝成精确长度数组」的两份 LOH 分配。</summary>
+        public (byte[] buf, int len) CompressRented(byte[] src, int srcLen, int codec = 9, int level = 4)
+        {
+            var dst = ArrayPool<byte>.Shared.Rent(srcLen + 65536);
+            long n = OodleLZ_Compress(codec, src, srcLen, dst, level,
+                IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (n <= 0) { ArrayPool<byte>.Shared.Return(dst); throw new IOException("Oodle 压缩失败"); }
+            return (dst, (int)n);
         }
     }
 }
