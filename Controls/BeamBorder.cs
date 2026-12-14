@@ -25,8 +25,9 @@ namespace ExileKit.Controls
     /// 突然起跳、长度看起来忽长忽短）。分段后每段用自己的端点做渐变轴，衔接处共享
     /// 同一个 alpha 函数，因此过渡是连续的。
     ///
-    /// 动画只在 <see cref="BeamActive"/> 为 true 时运行，未改动的卡片零开销；
-    /// 系统关闭了"在 Windows 中显示动画"时降级为一段静止的光。
+    /// 动画只在 <see cref="BeamActive"/> 为 true 时运行，未改动的卡片零开销。
+    /// 不依赖 Windows「显示动画」全局开关：远程会话/低配机器常自动关掉该开关，
+    /// 若依赖它会导致流光在远程桌面里静止不动。
     /// </summary>
     public class BeamBorder : Border
     {
@@ -93,8 +94,11 @@ namespace ExileKit.Controls
 
         private void SyncAnimation()
         {
-            // 未改动 / 未上树 / 系统关了动画 → 都停掉时钟，不留后台刷新
-            if (!BeamActive || !IsLoaded || !SystemParameters.ClientAreaAnimation)
+            // 未改动 / 未上树 → 停掉时钟，不留后台刷新。
+            // 注意：不再看 SystemParameters.ClientAreaAnimation（Windows「显示动画」开关）。
+            // 该开关在远程会话 / 低配机器上常被系统自动关掉，而本流光只在卡片有未应用改动
+            // 时才跑、是局部低频反馈，不该被全局动画设置一刀切停掉（否则用户会以为坏了）。
+            if (!BeamActive || !IsLoaded)
             {
                 StopAnimation();
                 return;
