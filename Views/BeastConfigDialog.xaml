@@ -1,12 +1,13 @@
 <UserControl x:Class="ExileKit.Views.BeastConfigDialog"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:ExileKit.Controls"
              Focusable="True">
     <Grid x:Name="Root" Background="#73000000" Focusable="True" KeyDown="Root_KeyDown">
 
         <!-- MaxWidth + Stretch：宽窗口时固定 600 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
         <Border MaxWidth="600" MaxHeight="700" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="20,0" Background="White" CornerRadius="12" Padding="20,16"
+                Margin="20,0" Background="{DynamicResource CardBgBrush}" CornerRadius="12" Padding="20,16"
                 Effect="{StaticResource PopShadow}">
             <Grid>
                 <Grid.RowDefinitions>
@@ -18,9 +19,9 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,10">
                     <TextBlock Text="魔物显示" FontSize="16" FontWeight="SemiBold"
-                               Foreground="{StaticResource TextMain}" />
+                               Foreground="{DynamicResource TextMain}" />
                     <TextBlock Text="勾选 = 在游戏里显示，取消勾选 = 隐藏。改完点「完成」，再点顶部「应用」写回客户端。"
-                               FontSize="11" Foreground="#9AA0A6" TextWrapping="Wrap" Margin="0,4,0,0" />
+                               FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
 
                 <!-- 筛选栏：左侧名称过滤 + 复制已选中名称（加载完成前禁用，避免误操作）；右侧释放设置入口 -->
@@ -29,25 +30,12 @@
                                 IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
 
                                 <Grid Width="120">
-                                    <!-- 名称过滤：支持中英文（同时匹配中文名 Name 与英文名 NameEn） -->
+                                    <!-- 名称过滤：支持中英文（同时匹配中文名 Name 与英文名 NameEn）；
+                                         占位文字由输入框组件渲染，与光标同一基线 -->
                                     <TextBox x:Name="FilterBox" VerticalContentAlignment="Center"
-                                             Padding="4,1,4,0" TextChanged="FilterBox_TextChanged"
+                                             Padding="9,0" TextChanged="FilterBox_TextChanged"
+                                             ui:Input.Placeholder="输入名称过滤…"
                                              ToolTip="按名称过滤（中文或英文，包含即匹配）。清空 = 全部显示" />
-                                    <TextBlock Text="输入名称过滤…" Foreground="#B7BDC6" FontSize="13"
-                                               IsHitTestVisible="False" VerticalAlignment="Center">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                <!-- 固定右移，避免聚焦时位置跳动；同时给插入符留出位置，聚焦与否都不会被光标遮挡 -->
-                                                <Setter Property="Margin" Value="14,0,0,0" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
                                 </Grid>
                                 <!-- 复制已选中（勾选）魔物名称，多个用 | 分割 -->
                                 <Button x:Name="BtnCopyNames" Width="34" Height="34" Margin="8,0,0,0"
@@ -55,7 +43,7 @@
                                         Focusable="False" Click="BtnCopyNames_Click"
                                         ToolTip="复制已选中魔物名称">
                                     <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                               Foreground="#6B7280" HorizontalAlignment="Center" />
+                                               Foreground="{DynamicResource SecondaryText}" HorizontalAlignment="Center" />
                                 </Button>
                     </StackPanel>
 
@@ -66,13 +54,13 @@
                             Focusable="False" Click="BtnReleaseSettings_Click"
                             ToolTip="释放设置（快捷键 / 次数 / 间隔 / 点击坐标）。释放由快捷键开始 / 停止">
                         <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                   Foreground="#6B7280" HorizontalAlignment="Center" />
+                                   Foreground="{DynamicResource SecondaryText}" HorizontalAlignment="Center" />
                     </Button>
                 </Grid>
 
                 <!-- 数据区（弹窗内是白底，补一圈描边把表格和弹窗底色分开） -->
-                <Border x:Name="GridCard" Grid.Row="2" Background="White"
-                        BorderBrush="{StaticResource CardStroke}" BorderThickness="1"
+                <Border x:Name="GridCard" Grid.Row="2" Background="{DynamicResource CardBgBrush}"
+                        BorderBrush="{DynamicResource CardStroke}" BorderThickness="1"
                         CornerRadius="10" ClipToBounds="True" MinHeight="320">
 
                         <Grid>
@@ -82,8 +70,9 @@
                                   CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="False"
                                   HeadersVisibility="Column" ColumnHeaderHeight="40"
                                   MinColumnWidth="40" GridLinesVisibility="Horizontal"
-                                  HorizontalGridLinesBrush="#F5F6F8"
+                                  HorizontalGridLinesBrush="{DynamicResource SurfaceAltBrush}"
                                   BorderThickness="0" Background="Transparent"
+                                  Foreground="{DynamicResource TextMain}"
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   SelectionMode="Single" SelectionUnit="FullRow"
                                   PreviewMouseMove="BeastGrid_PreviewMouseMove"
@@ -93,19 +82,19 @@
                             <DataGrid.Resources>
                                 <!-- 表头 -->
                                 <Style TargetType="DataGridColumnHeader">
-                                    <Setter Property="Background" Value="#FAFAFB" />
-                                    <Setter Property="Foreground" Value="#6B7280" />
+                                    <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                     <Setter Property="FontSize" Value="12.5" />
                                     <Setter Property="Height" Value="40" />
                                     <Setter Property="Padding" Value="12,0,0,0" />
-                                    <Setter Property="BorderBrush" Value="#EDEEF0" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource SurfaceAltBrush}" />
                                     <Setter Property="BorderThickness" Value="0,0,0,1" />
                                 </Style>
                                 <!-- 选中/悬停：浅色 -->
-                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#EAF1FB" />
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#EFF6FF" />
                                 <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#1F2937" />
-                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#F2F5F9" />
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#F7F8FA" />
                                 <!-- 单元格：去掉默认的逐格边框/焦点虚线框，选中只保留整行外框 -->
                                 <Style TargetType="DataGridCell">
                                     <Setter Property="BorderThickness" Value="0" />
@@ -122,7 +111,9 @@
                                     </Setter>
                                     <Style.Triggers>
                                         <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="#EAF1FB" />
+                                            <Setter Property="Background" Value="{DynamicResource LinkSoftBrush}" />
+                                            <!-- 系统 HighlightText 是深色常量，深色主题下选中行文字会消失，显式覆盖 -->
+                                            <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
@@ -130,7 +121,7 @@
                                     <Style.Triggers>
                                         <!-- 悬停：淡蓝，与白底行 / 红黄名称底色 / 页面灰底明显区分 -->
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#EEF5FC" />
+                                            <Setter Property="Background" Value="{DynamicResource LinkSoftBrush}" />
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
@@ -154,7 +145,7 @@
                                                             <Thumb>
                                                                 <Thumb.Template>
                                                                     <ControlTemplate TargetType="Thumb">
-                                                                        <Border x:Name="tb" Background="#1F2937" CornerRadius="2"
+                                                                        <Border x:Name="tb" Background="{DynamicResource TextMain}" CornerRadius="2"
                                                                                 Opacity="0.22" Margin="3,1" />
                                                                         <ControlTemplate.Triggers>
                                                                             <Trigger Property="IsMouseOver" Value="True">
@@ -183,7 +174,7 @@
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="ContextMenu">
-                                                <Border Background="White" BorderBrush="#E3E6EB" BorderThickness="1"
+                                                <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource SurfaceAltBrush}" BorderThickness="1"
                                                         CornerRadius="9" Padding="5"
                                                         Effect="{StaticResource PopShadow}">
                                                     <ItemsPresenter />
@@ -195,7 +186,7 @@
                                 <ContextMenu x:Key="RowMenu" Style="{StaticResource RowMenuStyle}">
                                     <ContextMenu.Resources>
                                         <Style TargetType="MenuItem">
-                                            <Setter Property="Foreground" Value="#1F2937" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
                                             <Setter Property="FontSize" Value="12.5" />
                                             <Setter Property="Template">
                                                 <Setter.Value>
@@ -208,10 +199,10 @@
                                                         </Border>
                                                         <ControlTemplate.Triggers>
                                                             <Trigger Property="IsHighlighted" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#EAF2FC" />
+                                                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
                                                             </Trigger>
                                                             <Trigger Property="IsPressed" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#DCEBFA" />
+                                                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
                                                             </Trigger>
                                                         </ControlTemplate.Triggers>
                                                     </ControlTemplate>
@@ -225,8 +216,8 @@
                                                 <!-- 放大镜 -->
                                                 <Canvas Width="18" Height="18">
                                                     <Ellipse Canvas.Left="2" Canvas.Top="2" Width="11" Height="11"
-                                                             Stroke="#5B6472" StrokeThickness="1.6" />
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.6"
+                                                             Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" />
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.6"
                                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                           Data="M 12 12 L 16.5 16.5" />
                                                 </Canvas>
@@ -239,12 +230,12 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <!-- 外链箭头：方框 + 右上外跳箭头（表示跳转市集） -->
                                                 <Canvas Width="18" Height="18">
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5" StrokeLineJoin="Round"
                                                           Data="M 8 5 H 4 V 15 H 14 V 11" />
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5"
                                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                           Data="M 9 10 L 16 3" />
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5"
                                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                           Data="M 11 3 H 16 V 8" />
                                                 </Canvas>
@@ -257,12 +248,12 @@
                                         <MenuItem.Header>
                                             <StackPanel Orientation="Horizontal">
                                                 <Canvas Width="18" Height="18">
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5" StrokeLineJoin="Round"
                                                           Data="M 8 5 H 4 V 15 H 14 V 11" />
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5"
                                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                           Data="M 9 10 L 16 3" />
-                                                    <Path Stroke="#5B6472" StrokeThickness="1.5"
+                                                    <Path Stroke="{DynamicResource MutedText}" StrokeThickness="1.5"
                                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                           Data="M 11 3 H 16 V 8" />
                                                 </Canvas>
@@ -284,11 +275,11 @@
                                     <Setter Property="ContextMenu" Value="{StaticResource RowMenu}" />
                                     <Style.Triggers>
                                         <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="BorderBrush" Value="#9CA3AF" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource MutedText}" />
                                         </Trigger>
                                         <!-- 悬停：淡蓝，与白底行 / 红黄名称底色 / 页面灰底明显区分 -->
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#EEF5FC" />
+                                            <Setter Property="Background" Value="{DynamicResource LinkSoftBrush}" />
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
@@ -330,7 +321,7 @@
                                                     <Button Click="BtnNameFilter_Click" Cursor="Hand" Focusable="False"
                                                             ToolTipService.InitialShowDelay="200"
                                                             ToolTip="显示选项：初子 / 英文 / 用途"
-                                                            Padding="0" Foreground="#6B7280">
+                                                            Padding="0" Foreground="{DynamicResource SecondaryText}">
                                                         <Button.Template>
                                                             <ControlTemplate TargetType="Button">
                                                                 <Border x:Name="bd" Width="24" Height="24" CornerRadius="12"
@@ -343,18 +334,18 @@
                                                                 </Border>
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter TargetName="bd" Property="Background" Value="#E8F1FB" />
-                                                                        <Setter Property="Foreground" Value="#1E63B8" />
+                                                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource LinkDeepBrush}" />
                                                                     </Trigger>
                                                                     <Trigger Property="IsPressed" Value="True">
-                                                                        <Setter TargetName="bd" Property="Background" Value="#C9DFF6" />
+                                                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
                                                                     </Trigger>
                                                                 </ControlTemplate.Triggers>
                                                             </ControlTemplate>
                                                         </Button.Template>
                                                     </Button>
                                                     <!-- 有非默认项生效时给个小蓝点，避免用户忘了自己关过什么 -->
-                                                    <Ellipse Width="6" Height="6" Fill="#1E63B8" IsHitTestVisible="False"
+                                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource LinkDeepBrush}" IsHitTestVisible="False"
                                                              HorizontalAlignment="Right" VerticalAlignment="Top"
                                                              Margin="0,1,1,0"
                                                              Visibility="{Binding DisplayPrefsBadge, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -375,7 +366,7 @@
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
                                                                    TextWrapping="Wrap" />
-                                                        <Border Grid.Column="1" Background="#185FA5" CornerRadius="3"
+                                                        <Border Grid.Column="1" Background="{DynamicResource LinkDeepBrush}" CornerRadius="3"
                                                                 Padding="4,1" Margin="6,0,0,0" VerticalAlignment="Top"
                                                                 Visibility="{Binding FirstBornTag}">
                                                             <TextBlock Text="初子" FontSize="10" Foreground="White" />
@@ -401,7 +392,7 @@
                                                     ToolTipService.InitialShowDelay="200"
                                                     ToolTip="刷新魔物行情（poe.ninja · 国际服）"
                                                     Margin="6,0,0,0" Padding="0" VerticalAlignment="Center"
-                                                    Foreground="#6B7280"
+                                                    Foreground="{DynamicResource SecondaryText}"
                                                     IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
                                                 <Button.Template>
                                                     <ControlTemplate TargetType="Button">
@@ -421,12 +412,12 @@
                                                         </Border>
                                                         <ControlTemplate.Triggers>
                                                             <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#E8F1FB" />
-                                                                <Setter Property="Foreground" Value="#1E63B8" />
+                                                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource LinkDeepBrush}" />
                                                             </Trigger>
                                                             <Trigger Property="IsPressed" Value="True">
-                                                                <Setter TargetName="bd" Property="Background" Value="#C9DFF6" />
-                                                                <Setter Property="Foreground" Value="#14508F" />
+                                                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkSoftBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource LinkDeepBrush}" />
                                                             </Trigger>
                                                             <Trigger Property="IsEnabled" Value="False">
                                                                 <Setter Property="Opacity" Value="0.38" />
@@ -469,14 +460,14 @@
                         <!-- 空态引导（未加载 / 过滤后无结果） -->
                         <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" TextAlignment="Center"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Margin="24,0" FontSize="13" Foreground="#9AA0A6"
+                                   Margin="24,0" FontSize="13" Foreground="{DynamicResource MutedText}"
                                    Visibility="Collapsed" />
                          </Grid>
                 </Border>
 
                 <StackPanel Grid.Row="3" Margin="0,12,0,0">
                     <TextBlock x:Name="BeastConfigHint" Text="" FontSize="11"
-                               Foreground="#9AA0A6" TextWrapping="Wrap" Margin="0,0,0,8" />
+                               Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="完成" Click="BeastConfigClose_Click"
                                 Style="{StaticResource AppPrimaryButton}" Height="32" Width="100" />
@@ -490,45 +481,45 @@
         <Popup x:Name="NameFilterPopup" AllowsTransparency="True" StaysOpen="False"
                Placement="Bottom" HorizontalOffset="-8" VerticalOffset="2"
                PopupAnimation="Fade" Closed="NameFilterPopup_Closed">
-            <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
                     BorderThickness="1" CornerRadius="8" Margin="8" Padding="12,10"
                     Width="222" Effect="{StaticResource PopShadow}">
                 <StackPanel>
-                    <TextBlock Text="显示选项" FontSize="11" Foreground="#9AA0A6" Margin="2,0,0,2" />
+                    <TextBlock Text="显示选项" FontSize="11" Foreground="{DynamicResource MutedText}" Margin="2,0,0,2" />
                     <Grid Margin="2,8,2,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Text="展示初子" FontSize="12.5" Foreground="#374151" />
-                            <TextBlock Text="魔物园击杀获得 · 4 个" FontSize="11" Foreground="#9AA0A6" />
+                            <TextBlock Text="展示初子" FontSize="12.5" Foreground="{DynamicResource SecondaryText}" />
+                            <TextBlock Text="魔物园击杀获得 · 4 个" FontSize="11" Foreground="{DynamicResource MutedText}" />
                         </StackPanel>
                         <CheckBox x:Name="OptFirstBorn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
                                   Checked="DisplayOpt_Changed" Unchecked="DisplayOpt_Changed"
                                   ToolTip="这四个不会在刷图出现，默认隐藏；开启后置顶显示" />
                     </Grid>
-                    <Rectangle Height="1" Fill="#EDEEF0" Margin="2,4" />
+                    <Rectangle Height="1" Fill="{DynamicResource SurfaceAltBrush}" Margin="2,4" />
                     <Grid Margin="2,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="展示英文" FontSize="12.5" Foreground="#374151"
+                        <TextBlock Grid.Column="0" Text="展示英文" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" />
                         <CheckBox x:Name="OptNameEn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
                                   Checked="DisplayOpt_Changed" Unchecked="DisplayOpt_Changed"
                                   ToolTip="名称下方的英文名；关闭后仍可按英文名过滤" />
                     </Grid>
-                    <Rectangle Height="1" Fill="#EDEEF0" Margin="2,4" />
+                    <Rectangle Height="1" Fill="{DynamicResource SurfaceAltBrush}" Margin="2,4" />
                     <Grid Margin="2,4,2,2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="展示用途" FontSize="12.5" Foreground="#374151"
+                        <TextBlock Grid.Column="0" Text="展示用途" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" />
                         <CheckBox x:Name="OptUse" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
@@ -544,14 +535,14 @@
                PlacementTarget="{Binding ElementName=BeastGrid}"
                Placement="MousePoint" HorizontalOffset="18" VerticalOffset="-14"
                PopupAnimation="Fade">
-            <Border Background="White" BorderBrush="{StaticResource CardStroke}"
+            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
                     BorderThickness="1" CornerRadius="8" Margin="8" Padding="12,10"
                     MaxWidth="340" Effect="{StaticResource PopShadow}">
                 <StackPanel>
                     <TextBlock Text="用途" FontSize="12" FontWeight="SemiBold"
-                               Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
+                               Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
                     <TextBlock x:Name="UsePopupText" FontSize="12.5" TextWrapping="Wrap"
-                               Foreground="#374151" MaxWidth="316" LineHeight="19" />
+                               Foreground="{DynamicResource SecondaryText}" MaxWidth="316" LineHeight="19" />
                 </StackPanel>
             </Border>
         </Popup>

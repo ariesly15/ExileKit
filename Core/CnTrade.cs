@@ -71,17 +71,29 @@ namespace ExileKit.Core
         }
 
         // ---------- POESESSID 本机加密存储（DPAPI，仅当前用户可解） ----------
-        /// <summary>清洗凭证：去掉整串粘贴带入的 "POESESSID=" 前缀、引号与空白。
-        /// 浏览器复制时常把 "POESESSID=xxx" 一起带上，直接拼 Cookie 会变成
-        /// "POESESSID=POESESSID=xxx"，服务端视为未登录（国服还会报 400 而非 401）。</summary>
+        /// <summary>清洗凭证，兼容三种常见粘贴形态：
+        /// 1) 纯值 <c>eea1d43f…</c>；
+        /// 2) 单条键值 <c>POESESSID=eea1d43f…</c>；
+        /// 3) 整串 Cookie <c>foo=1; POESESSID=eea1d43f…; bar=2</c>。
+        /// 取值到下一个分号/空白为止，绝不把后续 Cookie 一起带上——否则请求头会变成
+        /// "POESESSID=POESESSID=xxx; bar=2"，服务端视为未登录（国服还会报 400 而非 401）。</summary>
         public static string SanitizeSess(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
-            string s = raw.Trim().Trim('"', '\'');
-            int i = s.IndexOf("POESESSID=", StringComparison.OrdinalIgnoreCase);
-            if (i == 0) s = s["POESESSID=".Length..].Trim();
-            else if (i > 0) s = s[(i + "POESESSID=".Length)..].Trim();
-            return s;
+            string s = raw.Trim().Trim('"', '\'').Trim();
+
+            // 先定位键名（允许 "POESESSID = xxx" 这种带空格的写法），再取等号后的值
+            int i = s.IndexOf("POESESSID", StringComparison.OrdinalIgnoreCase);
+            if (i >= 0)
+            {
+                s = s[(i + "POESESSID".Length)..].TrimStart();
+                if (s.StartsWith("=")) s = s[1..].TrimStart();
+            }
+
+            int end = s.IndexOfAny(new[] { ';', ',', '\r', '\n', ' ', '\t' });
+            if (end >= 0) s = s[..end];
+
+            return s.Trim().Trim('"', '\'').Trim();
         }
 
         public static string ProtectSess(string plain)
@@ -260,7 +272,7 @@ namespace ExileKit.Core
                 {
                     res.RateLimited = true;
                     res.RetryAfterSeconds = RetryAfterSeconds(resp);
-                    res.Error = $"官方市集限流，请约 {res.RetryAfterSeconds} 秒后重试。";
+                    res.Error = $"官方市集限流，请约 {Utils.TextFormat.FormatElapsed(res.RetryAfterSeconds * 1000L)}后重试。";
                     return res;
                 }
                 if (!resp.IsSuccessStatusCode)

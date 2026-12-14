@@ -258,10 +258,33 @@ namespace ExileKit.Core
 
         void LoadOodleAndIndex(string gameDir, string indexPath)
         {
+            // 先记下磁盘戳再读内容：写回前用它确认「内存里的索引仍是磁盘上那一份」。
+            // 顺序不能反——先读内容后记戳，万一读取期间被替换就会记到新戳、比对失效。
+            var fi = new FileInfo(indexPath);
+            _idxLen = fi.Length;
+            _idxTicks = fi.LastWriteTimeUtc.Ticks;
+
             string dll = Oodle.FindDll();
             Oodle.Load(dll);
             Oodle = new Oodle();
             Index = new BundleIndex(File.ReadAllBytes(indexPath), gameDir, Oodle);
+        }
+
+        // 载入索引时的磁盘戳（长度 + mtime）。写回前重读一次做比对：
+        // 工具开着的时候游戏完成更新，内存里的索引就属于旧版本，照它写回会覆盖掉
+        // 游戏刚下发的新索引，索引与 bundle 内容随之错位。这是唯一能真正弄坏客户端的路径。
+        long _idxLen;
+        long _idxTicks;
+
+        /// <summary>磁盘上的 _.index.bin 是否仍是载入时那一份（只读元数据，微秒级）。</summary>
+        public bool IndexStampMatches()
+        {
+            try
+            {
+                var fi = new FileInfo(Path.Combine(GameDir, "Bundles2", "_.index.bin"));
+                return fi.Exists && fi.Length == _idxLen && fi.LastWriteTimeUtc.Ticks == _idxTicks;
+            }
+            catch { return false; }
         }
 
         /// <summary>按需升级为完整会话（加载 Oodle + 解析索引）。线程安全，重复调用无副作用。</summary>
@@ -409,6 +432,7 @@ namespace ExileKit.Core
 
         BundleIndex _pristineIndex;   // 备份目录里的原版索引（懒加载，只解析一次）
         bool _pristineTried;
+        bool _pristineStale;          // 备份属于旧版客户端，里面的「原版」不能当纯净内容用
 
         /// <summary>从 __POE_Tools_Backup 里的原版 index + bundle 解出某个文件的纯净内容。
         /// 用途：patchstore.json 为空（旧版本 / 其它工具打的补丁）时，仍能单独关闭某个画面增强功能。
@@ -420,6 +444,22 @@ namespace ExileKit.Core
             if (!_pristineTried)
             {
                 _pristineTried = true;
+                // 闸门：备份若属于旧版客户端，里面的「原版」就是上一版的文件内容。
+                // 把它当纯净内容写回新版客户端 = 跨版本污染（shader / env / aff 的结构可能已变），
+                // 因此直接拒绝，让调用方退化为「缺少纯净存档，请重建备份」的提示。
+                try
+                {
+                    _pristineStale = BackupManifest
+                        .Load(BackupRoot)
+                        .MatchesClient(StartupSnapshotStore.ReadClientStamp(GameDir), out _) == false;
+                }
+                catch { _pristineStale = false; }
+
+                if (_pristineStale)
+                {
+                    Log.Warn("原版备份已不适用于当前客户端，拒绝用旧版内容做纯净还原：" + BackupRoot);
+                    return null;
+                }
                 try
                 {
                     string idx = Path.Combine(BackupRoot, "Bundles2", "_.index.bin");
@@ -511,6 +551,18 @@ namespace ExileKit.Core
             if (IsGameRunning())
                 throw new InvalidOperationException("检测到流放之路客户端正在运行，请先完全退出游戏再写回，避免文件占用导致客户端损坏。");
 
+            // 客户端在本次载入之后被改动过（最典型：工具开着的时候游戏完成了更新）：
+            // 内存里的 Index 属于旧版本，写回会把它连同补丁一起盖到新版客户端上，
+            // 造成索引文件表与 bundle 实际内容错位。必须在写任何文件之前拒绝。
+            if (!IndexStampMatches())
+            {
+                Log.Warn("写回被拒绝：index 元数据与载入时不一致（客户端在本次载入后被改动）");
+                throw new InvalidOperationException(
+                    "客户端在本次载入之后已被改动（游戏可能刚完成更新）。\n" +
+                    "为免用旧索引覆盖新版客户端，已取消写回，未改动任何文件。\n" +
+                    "请点「重新检测客户端状态」后再应用。");
+            }
+
             string bdir = BackupRoot;
             string idxPath = Path.Combine(GameDir, "Bundles2", "_.index.bin");
             // 回滚只记录「这次真正被改过的」索引项：PatchFileEntryAt/PatchBundleSize 同时改 raw 与
@@ -543,8 +595,16 @@ namespace ExileKit.Core
                 // 2. 备份原版文件（备份失败不影响后续，但记 manifest）
                 Directory.CreateDirectory(bdir);
                 var manifest = BackupManifest.Load(bdir);
-                if (string.IsNullOrEmpty(manifest.IndexHash))
+                // 只在「备份目录确实是空的」时才建立版本基线。已有条目却缺 IndexHash 的
+                // （老版本遗留 / 手工删除清单）绝不能补记当前版本——那等于把旧版原版
+                // 标成新版，反而放行危险还原；这种情况留给 MatchesClient 的时间推断。
+                if (string.IsNullOrEmpty(manifest.IndexHash) && manifest.Entries.Count == 0)
+                {
                     manifest.IndexHash = IndexFingerprint();   // 首次备份记录客户端版本基线
+                    // exe 版本基线：还原前用它判断「这份原版是否还适用于当前客户端」。
+                    // index 会因补丁重写而失效，exe 只在游戏更新时变化。
+                    manifest.StampClient(StartupSnapshotStore.ReadClientStamp(GameDir));
+                }
                 var targets = new List<string> { idxPath };
                 foreach (var bid in byBundle.Keys)
                 {
@@ -703,6 +763,15 @@ namespace ExileKit.Core
                     });
                 committed = true;
 
+                // 索引已被我们自己改写：刷新「载入戳」，否则同一会话里的第二次应用
+                // 会被上方的闸门误判成「客户端被外部改动」而拒绝。
+                var fiAfter = new FileInfo(idxPath);
+                if (fiAfter.Exists)
+                {
+                    _idxLen = fiAfter.Length;
+                    _idxTicks = fiAfter.LastWriteTimeUtc.Ticks;
+                }
+
                 // 5. 全部成功后才清理旧备份、失效会话缓存（强制备份后原版内容已变）
                 DiscardOldBackup(oldBackup);
                 return bdir;
@@ -718,9 +787,23 @@ namespace ExileKit.Core
                     Index.PatchBundleSize(bid, size);
                 foreach (var tmp in staged)
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
-                // 若已部分提交（有文件成功替换），尽力恢复：forceBackup 的旧备份改名退回
-                if (!committed && oldBackup != null && Directory.Exists(oldBackup) && !Directory.Exists(bdir))
-                    Directory.Move(oldBackup, bdir);
+                // forceBackup 的旧备份复位。原条件是「bdir 不存在」，但备份目录在步骤 2
+                // 就已 CreateDirectory，该条件几乎永不成立，旧还原点会永远停在被改名的
+                // .old_ 目录里、而 __POE_Tools_Backup 留着半成品。
+                // 本次新建的 bdir 内容全是刚复制出来的副本，删掉是安全的；旧备份才是真还原点。
+                if (!committed && oldBackup != null && Directory.Exists(oldBackup))
+                {
+                    try
+                    {
+                        if (Directory.Exists(bdir)) Directory.Delete(bdir, true);
+                        Directory.Move(oldBackup, bdir);
+                        Log.Warn("写回失败：已把旧原版备份复位回 __POE_Tools_Backup");
+                    }
+                    catch (Exception ex2)
+                    {
+                        Log.Warn("写回失败：旧备份复位未完成（半成品保留在 " + oldBackup + "）：" + ex2.Message);
+                    }
+                }
                 throw;   // 保留旧备份（forceBackup 时 .old_ 目录未动），由上层提示用户
             }
             finally
@@ -811,6 +894,7 @@ namespace ExileKit.Core
             _pristineIndex?.ClearExtractCache();
             _pristineIndex = null;
             _pristineTried = false;
+            _pristineStale = false;   // 备份可能刚被重建，适用性要重新判定
         }
 
         /// <summary>只释放两套索引的解压缓存（含内存映射句柄），保留已解析的备份索引对象。
@@ -861,8 +945,24 @@ namespace ExileKit.Core
 
             // 备份完整性校验：manifest 声明的每个原版文件都在，才允许整体覆盖。
             // 注意 index 指纹在打补丁后本来就会变化（补丁重写索引），不能拿当前 index 与备份直接比；
-            // 游戏更新后的版本失配由 PatchStore 的 IndexHash 基线在预览阶段拦截并提示。
+            // 备份是否过期改由客户端 exe 版本判定（见下）——exe 只在游戏更新时变化。
             var manifest = BackupManifest.Load(root);
+
+            // 版本校验：备份建立后游戏若更新过，把旧原版文件覆盖面回去会直接损坏客户端。
+            // 旧备份没有版本字段时，按「exe 修改时间晚于备份创建时间」推断，同样能拦住。
+            var stampNow = StartupSnapshotStore.ReadClientStamp(gameDir);
+            bool? fresh = manifest.MatchesClient(stampNow, out string why);
+            if (fresh == false)
+                throw new InvalidOperationException(
+                    "拒绝还原：原版备份已不适用于当前客户端。\n" + why +
+                    "\n游戏更新后请重新应用补丁并在预览里选择「重建还原点」，用当前客户端重建备份后再还原。");
+            // 无法判定（exe 读不到 / 备份创建时间不可解析）同样不放行：
+            // 一旦备份属于旧版客户端，覆盖面回去是不可逆的损坏，宁可让用户重建备份。
+            if (fresh != true)
+                throw new InvalidOperationException(
+                    "拒绝还原：无法确认原版备份是否适用于当前客户端。\n" + why +
+                    "\n请重新应用补丁并在预览里选择「重建还原点」，用当前客户端重建备份后再还原。");
+
             foreach (var e in manifest.Entries)
             {
                 string f = Path.Combine(root, e.Rel.Replace('/', Path.DirectorySeparatorChar));

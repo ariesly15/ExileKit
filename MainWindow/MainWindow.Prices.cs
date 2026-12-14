@@ -144,7 +144,7 @@ namespace ExileKit
             catch (Exception ex)
             {
                 Log.Error($"打开{label}市集失败", ex);
-                SetStatus($"打开{label}市集失败: " + ex.Message);
+                SetStatus(NoticeLevel.Error, $"打开{label}市集失败: " + ex.Message);
             }
         }
 

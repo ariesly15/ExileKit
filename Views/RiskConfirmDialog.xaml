@@ -1,0 +1,106 @@
+<UserControl x:Class="ExileKit.Views.RiskConfirmDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True">
+    <Grid x:Name="Root" Background="#E6000000" Focusable="True">
+        <!-- 深色风险确认卡片：每次启动覆盖全窗，勾选确认后才可进入软件 -->
+        <Border MaxWidth="540" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Margin="20,0" Background="#1E1F22" CornerRadius="12" Padding="26,22"
+                BorderBrush="#34363B" BorderThickness="1">
+            <StackPanel>
+                <!-- 标题 -->
+                <TextBlock Text="使用前风险确认" FontSize="18" FontWeight="SemiBold"
+                           Foreground="#FFFFFF" Margin="0,0,0,8" />
+                <TextBlock Text="修改游戏客户端内容存在账号和客户端损坏风险，请在继续前阅读并确认。"
+                           FontSize="12.5" Foreground="#9CA3AF" TextWrapping="Wrap" LineHeight="19"
+                           Margin="0,0,0,18" />
+
+                <!-- 风险说明卡 -->
+                <Border Background="#25262A" BorderBrush="#34363B" BorderThickness="1"
+                        CornerRadius="8" Padding="16,14">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Grid Width="18" Height="18" VerticalAlignment="Center">
+                                <Ellipse Stroke="#F59E0B" StrokeThickness="1.6" />
+                                <TextBlock Text="!" FontSize="12" FontWeight="Bold"
+                                           Foreground="#F59E0B" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" Margin="0,-1,0,0" />
+                            </Grid>
+                            <TextBlock Text="重要操作风险说明" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="#F59E0B" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+
+                        <TextBlock FontSize="12" Foreground="#C4C8CE" TextWrapping="Wrap" LineHeight="21">
+                            <Run Text="•  功能补丁、词缀高亮、文本与资源修改均会改变本地游戏文件。" />
+                        </TextBlock>
+                        <TextBlock FontSize="12" Foreground="#C4C8CE" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0">
+                            <Run Text="•  任何客户端修改都可能违反游戏服务条款，相关风险由使用者自行承担。" />
+                        </TextBlock>
+                        <TextBlock FontSize="12" Foreground="#C4C8CE" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0">
+                            <Run Text="•  执行过程中请勿启动游戏或中断任务，避免客户端文件损坏。" />
+                        </TextBlock>
+                        <TextBlock FontSize="12" Foreground="#C4C8CE" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0">
+                            <Run Text="•  应用前建议使用现有备份还原能力保留可恢复状态。" />
+                        </TextBlock>
+
+                        <!-- 从主界面底部移入的备份语义提醒 -->
+                        <Border Height="1" Background="#34363B" Margin="0,12,0,12" />
+                        <TextBlock FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" LineHeight="19">
+                            <Run Text="修改客户端文件违反用户协议，存在封号风险。写回前自动备份到游戏目录「__POE_Tools_Backup」，可随时「还原」。" />
+                        </TextBlock>
+                        <TextBlock FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" LineHeight="19" Margin="0,5,0,0">
+                            <Run Text="提示：备份只保留本工具第一次写回前的原版文件；若客户端此前已被其他工具（如易刷）改过，需用游戏自带「修复/校验文件」才能回到纯净原版。" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <!-- 确认勾选：深色自定义方框，勾选后「确定并进入」才可用 -->
+                <CheckBox x:Name="ChkAck" Margin="0,20,0,0" Cursor="Hand">
+                    <CheckBox.Template>
+                        <ControlTemplate TargetType="CheckBox">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
+                                <Border x:Name="Box" Width="17" Height="17" CornerRadius="3"
+                                        BorderBrush="#6B7280" BorderThickness="1.2" Background="#25262A"
+                                        VerticalAlignment="Center">
+                                    <Path x:Name="Tick" Width="10" Height="10" Stretch="Uniform"
+                                          Stroke="White" StrokeThickness="2" Visibility="Collapsed"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Data="M 1 5 L 4.2 8.4 L 9 1.6" />
+                                </Border>
+                                <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="#2C6FCC" />
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="#2C6FCC" />
+                                    <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="#9CA3AF" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </CheckBox.Template>
+                    <TextBlock Text="我已了解相关风险，并确认当前游戏已经关闭。"
+                               FontSize="12.5" Foreground="#D1D5DB" />
+                </CheckBox>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                    <Button x:Name="BtnConfirm" Content="确定并进入" Click="BtnConfirm_Click"
+                            Height="34" Width="120" FontSize="12.5"
+                            IsEnabled="{Binding IsChecked, ElementName=ChkAck}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource AppBlueSolidButton}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.4" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

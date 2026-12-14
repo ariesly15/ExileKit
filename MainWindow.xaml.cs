@@ -238,6 +238,12 @@ namespace ExileKit
             // 技能 / 灵体配置弹窗：宿主提供「取消」与「确定后写回选中集合」两个能力
             _skillConfigVm = new SkillConfigVm(ApplySkillConfig, CancelSkillConfig);
             SkillConfigView.DataContext = _skillConfigVm;
+            // 启动风险确认：勾选并点「确定并进入」后收起最高层遮罩，才允许用户操作主界面
+            RiskView.Confirmed += () =>
+            {
+                RiskOverlay.Visibility = Visibility.Collapsed;
+                Log.Info("用户已确认启动风险声明");
+            };
             // 魔物配置弹窗：表格自己管滚动条 / 浮层 / 列宽，宿主只接数据与业务回调
             BeastConfigView.FilterChanged += OnFilterChanged;
             BeastConfigView.DisplayOptsChanged += ApplyDisplayOpts;
@@ -254,6 +260,7 @@ namespace ExileKit
             _exeDir = AppDomain.CurrentDomain.BaseDirectory;
             Log.Info($"启动 · exe={_exeDir} · 管理员={GameInput.IsSelfElevated()}");
             LoadConfig();
+            InitThemeCombo(); // 回显已保存的主题选中态（LoadConfig 已应用主题画刷）
             SaveConfig(); // 默认值落盘（首次启动即生成带默认配置的 config.ini）
             BeastVm.ShownChanged += OnShownChanged;
             BtnApplyTop.Content = "应用";

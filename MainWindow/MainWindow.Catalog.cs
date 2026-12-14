@@ -49,7 +49,7 @@ namespace ExileKit
             catch (Exception ex)
             {
                 Log.Error("内置野兽数据加载失败", ex);
-                SetStatus("内置野兽数据加载失败: " + ex.Message);
+                SetStatus(NoticeLevel.Error, "内置野兽数据加载失败: " + ex.Message);
             }
         }
 
@@ -76,7 +76,12 @@ namespace ExileKit
                 // 启动快照：命中则完全不读取客户端文件（只比对 index 元数据），
                 // 魔物清单与画面增强状态都从补丁清单的 snapshot 节点恢复。
                 string manifestPath = StartupSnapshotStore.ManifestPath(gameDir);
-                StartupSnapshot snap = forceFull ? null : StartupSnapshotStore.TryLoad(manifestPath, gameDir);
+                // 客户端轻量指纹（版本号 + index 元数据，约 6ms，不读内容）：
+                // 同时供快照归因、目录徽标版本号、原版备份适用性检查使用。
+                var stamp = StartupSnapshotStore.ReadClientStamp(gameDir);
+                ClientChange change = null;
+                StartupSnapshot snap = null;
+                if (!forceFull) snap = StartupSnapshotStore.TryLoad(manifestPath, gameDir, out change);
                 GameSession session;
                 Task<PatchStateResult> probeTask = null;
 
@@ -107,6 +112,21 @@ namespace ExileKit
                 Log.Info($"{(snap != null ? "快照恢复完成" : "解析完成")} · {session.Rows.Count} 行 · 红 {_all.Count(x => x.Source.BeastType == "red")} · " +
                          $"黄 {_all.Count(x => x.Source.BeastType == "yellow")} · {sw.ElapsedMilliseconds}ms");
                 _diskShown = session.Rows.ToDictionary(r => r.Row, r => r.Shown); // 磁盘勾选快照（改动比对基准）
+                // 客户端已被换掉（五项补丁整体失效，见 ResetPerfToVanilla）：魔物在实际客户端里已经全部恢复显示，
+                // 快照/旧解析里那份「隐藏了 N 个」不能当真。用户的勾选清单（session.Rows.Shown）保留不动，
+                // 只把「客户端实际状态」标成全显示，否则会凭空多出一项「魔物还原」的待应用。
+                //
+                // 快照路径同理，而且必须每次都修正、不能只在 ResetPerfToVanilla 那一次修：
+                // 快照行里的 shown 是「上次检测时客户端的隐藏态」（即本工具上次写回的结果），
+                // 游戏更新换掉客户端后这份内容就过期了，但快照的 index 戳已经被重写过、不会再失配。
+                // 清单 features.beastshow 才是「上次写回有没有真的留下隐藏」的权威记录：
+                // false = 客户端应当全显示。以它为准，否则下次启动又会凭空多出一项「魔物还原」。
+                bool beastVanillaInClient = _perfReset || (snap != null && !_manBeastShow);
+                if (beastVanillaInClient)
+                {
+                    foreach (var k in _diskShown.Keys.ToList()) _diskShown[k] = true;
+                    QueuePendingRefresh();
+                }
                 // 只有备份目录里根本没有 manifest 文件（首次使用）才读客户端实际内容推断开关状态；
                 // manifest 存在但缺 beastshow 字段 = 老版本清单，不再兼容，一律按默认关着。
                 if (!_manFileExists && _diskShown.Values.Any(v => !v))
@@ -116,7 +136,7 @@ namespace ExileKit
                 }
                 EchoBeastUi();
                 SetStatus("");
-                DirText.Text = $"客户端目录: {gameDir}";
+                SetDirChip(gameDir, stamp.ClientVersion);
 
                 if (snap != null)
                 {
@@ -131,6 +151,9 @@ namespace ExileKit
                     SaveStartupSnapshot();   // 完整检测后落盘，下次启动直接命中
                 }
                 SetBusy(false);
+                // 客户端版本归因与备份适用性：都只读元数据，不触发任何客户端文件解析
+                NotifyClientChange(change, stamp);
+                CheckBackupFreshness(stamp);
                 _ = RefreshPricesAsync(true); // 静默拉行情：缓存新鲜则零请求，否则一次条件请求（304 也走缓存）
                 return true;
             }

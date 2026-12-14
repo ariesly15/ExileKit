@@ -1,11 +1,12 @@
 <UserControl x:Class="ExileKit.Views.SkillConfigDialog"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:ExileKit.Controls"
              Focusable="True">
     <Grid x:Name="Root" Background="#73000000" Focusable="True" KeyDown="Root_KeyDown">
         <!-- MaxWidth + Stretch：宽窗口时固定 600 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
         <Border MaxWidth="600" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="20,0" Background="White" CornerRadius="12" Padding="20,16"
+                Margin="20,0" Background="{DynamicResource CardBgBrush}" CornerRadius="12" Padding="20,16"
                 Effect="{StaticResource PopShadow}">
             <Grid>
                 <Grid.RowDefinitions>
@@ -16,21 +17,44 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMain}" Margin="0,0,0,10" />
+                           Foreground="{DynamicResource TextMain}" Margin="0,0,0,10" />
 
                 <Grid Grid.Row="1" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox Height="30" FontSize="12"
+                    <!-- 搜索框：占位文字由输入框组件自己渲染（与光标同一基线），清除按钮叠在右侧 -->
+                    <TextBox x:Name="SearchBox" Height="30" FontSize="12"
+                             VerticalContentAlignment="Center" Padding="9,0"
+                             ui:Input.Placeholder="搜索中文名 / 英文名"
                              Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="搜索中文名或英文名" />
-                    <TextBlock Text="搜索中文名 / 英文名" FontSize="11"
-                               Foreground="#B0B4BB" IsHitTestVisible="False" VerticalAlignment="Center"
-                               Margin="10,0,0,0" />
-                    <Button Grid.Column="1" Content="清空搜索" Command="{Binding ClearSearchCommand}"
-                            Style="{StaticResource TextButton}" FontSize="11" Margin="8,0,0,0" />
+                             TextChanged="SearchBox_TextChanged" />
+                    <Button Command="{Binding ClearSearchCommand}" Focusable="False"
+                            ToolTip="清空搜索" Width="22" Height="22"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="ClearBd" Background="Transparent" CornerRadius="4">
+                                    <TextBlock x:Name="ClearIcon" Text="&#xE711;" FontFamily="Segoe MDL2 Assets"
+                                               FontSize="11" Foreground="{DynamicResource InputPlaceholderBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Margin="0,0,1,0" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ClearIcon" Property="Foreground" Value="{DynamicResource SecondaryText}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </Grid>
 
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" MinHeight="240">
@@ -42,10 +66,10 @@
                                         Cursor="Hand" MouseLeftButtonUp="Row_MouseLeftButtonUp">
                                     <Border.Style>
                                         <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#F7F8FA" />
+                                            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
                                             <Style.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="#EDEFF3" />
+                                                    <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
                                                 </Trigger>
                                             </Style.Triggers>
                                         </Style>
@@ -61,12 +85,12 @@
                                         <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Cn}" FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="{StaticResource TextMain}" />
+                                                           Foreground="{DynamicResource TextMain}" />
                                                 <TextBlock Text="{Binding En}" FontSize="10.5"
-                                                           Foreground="#9AA0A6" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                           Foreground="{DynamicResource MutedText}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock Text="{Binding PathHint}" FontSize="10"
-                                                       Foreground="#B0B4BB" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"
                                                        ToolTip="{Binding PathHint}" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </Grid>
@@ -84,7 +108,7 @@
                             <Button Content="清空选择" Command="{Binding SelectNoneCommand}" Style="{StaticResource TextButton}" FontSize="11" Margin="14,0,0,0" />
                         </StackPanel>
                         <TextBlock Text="{Binding CountInfo}" FontSize="11"
-                                   Foreground="#9AA0A6" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource MutedText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
                     <!-- Boss 保护 + 小字解释（只对「技能屏蔽」显示） -->
                     <CheckBox Content="自动保留 Boss 关键提示（推荐）"
@@ -102,7 +126,7 @@
                         </CheckBox.Style>
                     </CheckBox>
                     <TextBlock Text="勾选后，屏蔽会跳过 Boss 的起手与警示特效（如西鲁斯、奇美拉、谵妄）。不勾会把这些提示一起清掉，攻坚时看不到 Boss 抬手，容易暴毙。"
-                               FontSize="10" Foreground="#B0B4BB" TextWrapping="Wrap" LineHeight="15"
+                               FontSize="10" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" LineHeight="15"
                                Margin="20,0,0,8">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

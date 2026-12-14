@@ -21,6 +21,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using ExileKit.Core;
 using ExileKit.ViewModels;
+using ExileKit.Utils;
 using static ExileKit.Utils.HotkeyUtil;
 using static ExileKit.Utils.TextFormat;
 
@@ -43,7 +44,9 @@ namespace ExileKit
                 : "未设置：无法查询国服市集价格";
         }
 
-        string CurrentSessInput() => (_sessRevealed ? TxtSess.Text : PwdSess.Password)?.Trim() ?? "";
+        /// <summary>读取凭证输入框的值，统一走清洗：支持粘贴 <c>POESESSID=xxx</c> 或整串 Cookie。</summary>
+        string CurrentSessInput() =>
+            CnTrade.SanitizeSess(_sessRevealed ? TxtSess.Text : PwdSess.Password);
 
         /// <summary>明文 / 密文切换（同一格内两个控件互换，值互相同步）。</summary>
         void BtnSessReveal_Click(object sender, RoutedEventArgs e)
@@ -68,6 +71,17 @@ namespace ExileKit
             }
         }
 
+        /// <summary>展开 / 收起「获取方法」说明（折叠时不占卡片高度）。</summary>
+        void BtnSessHelp_Click(object sender, RoutedEventArgs e)
+        {
+            bool open = SessHelpText.Visibility != Visibility.Visible;
+            SessHelpText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            // 箭头在「右指 ▸ / 下指 ▾」之间切换（换 Data 比旋转 RenderTransform 更清晰，也不会糊）
+            SessHelpChevron.Data = System.Windows.Media.Geometry.Parse(
+                open ? "M 1 2.5 L 4 5.5 L 7 2.5" : "M 2.5 1 L 5.5 4 L 2.5 7");
+            BtnSessHelp.ToolTip = open ? "收起获取步骤" : "展开获取步骤";
+        }
+
         /// <summary>把联赛 / 汇率两个输入读进配置（无效值忽略）。</summary>
         void ReadQuerySettings()
         {
@@ -79,6 +93,10 @@ namespace ExileKit
         {
             _cnSess = CurrentSessInput();
             _cfgSessEnc = CnTrade.ProtectSess(_cnSess);
+            // 回填规范化后的值：粘贴 "POESESSID=xxx" 或整串 Cookie 时，输入框立刻变回纯值，
+            // 状态行的「长度」也不会带着 12 个多余字符，避免用户以为存错了
+            if (TxtSess.Text != _cnSess) TxtSess.Text = _cnSess;
+            if (PwdSess.Password != _cnSess) PwdSess.Password = _cnSess;
             ReadQuerySettings();
             SaveConfig();
             UpdateSessState();
@@ -163,7 +181,8 @@ namespace ExileKit
             catch (Exception ex)
             {
                 Log.Warn("获取国服联赛列表失败: " + ex.Message);
-                SetStatus("国服联赛列表获取失败，沿用本地配置（可点「刷新列表」重试）");
+                SetStatus(NoticeLevel.Warning, "国服联赛列表获取失败，沿用本地配置",
+                          "重试", () => _ = LoadLeaguesAsync(force: true));
             }
             finally { _leagueLoading = false; }
         }
@@ -187,6 +206,50 @@ namespace ExileKit
                 _cfgDivineRate = r;
                 SaveConfig();
             }
+        }
+
+        // ================= 设置页：外观主题 =================
+
+        /// <summary>主题下拉框的数据项：只承载展示与配置键，色块颜色随主题自身固定。</summary>
+        sealed class ThemeOption
+        {
+            public string Id { get; init; } = "";
+            public string Name { get; init; } = "";
+            public string Swatch { get; init; } = "";
+            public string SwatchStroke { get; init; } = "";
+        }
+
+        static readonly ThemeOption[] ThemeOptions =
+        {
+            new() { Id = "indigo",   Name = "靛蓝 · 专业", Swatch = "#2563EB", SwatchStroke = "#1D4ED8" },
+            new() { Id = "teal",     Name = "青碧 · 沉稳", Swatch = "#0D9488", SwatchStroke = "#0F766E" },
+            new() { Id = "violet",   Name = "紫罗兰 · 质感", Swatch = "#7C3AED", SwatchStroke = "#6D28D9" },
+            new() { Id = "graphite", Name = "石墨 · 深色", Swatch = "#3B82F6", SwatchStroke = "#27282C" },
+        };
+
+        /// <summary>初始化主题下拉框并回显已保存的主题（LoadConfig 已应用画刷）。</summary>
+        void InitThemeCombo()
+        {
+            CboTheme.ItemsSource = ThemeOptions;
+            CboTheme.SelectedValuePath = "Id";
+            CboTheme.SelectedValue = ThemePalette.ToConfig(ThemePalette.Current);
+        }
+
+        void CboTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CboTheme.SelectedValue is not string tag) return;
+            var id = ThemePalette.FromConfig(tag);
+            if (id == ThemePalette.Current) return; // 初始化回显时也会触发，跳过
+
+            ThemePalette.Apply(id);
+            WindowChrome.SetDarkTitleBar(this, ThemePalette.IsDark); // 主窗口已打开，立即同步标题栏
+            // 名称列的类别染色是 VM 里的计算属性，浅/深两套画刷需逐行重发通知才会重绘
+            foreach (var vm in _all) vm.RefreshTint();
+            RefreshPendingUi(); // 卡片改动标记跟随新主色重算
+            NoticeCenter.MarkThemeChanged();  // 通知色点浅/深两套
+            NoticeBar.RefreshTheme();
+            SaveConfig();
+            Log.Info("外观主题已切换 · " + ThemePalette.DisplayName(id));
         }
     }
 }

@@ -6,7 +6,7 @@
           KeyDown="Root_KeyDown" IsVisibleChanged="Root_IsVisibleChanged">
         <!-- MaxWidth + Stretch：宽窗口时固定 480 居中，窗口变窄时自动收缩，避免溢出被裁 -->
         <Border MaxWidth="480" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="20,0" Background="White" CornerRadius="12" Padding="24,20"
+                Margin="20,0" Background="{DynamicResource CardBgBrush}" CornerRadius="12" Padding="24,20"
                 Effect="{StaticResource PopShadow}">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -21,11 +21,11 @@
                                Foreground="{Binding TitleBrush}" VerticalAlignment="Center" Margin="10,0,0,0" />
                 </StackPanel>
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13.5"
-                           Foreground="#374151" LineHeight="20" Margin="0,0,0,22" />
+                           Foreground="{DynamicResource SecondaryText}" LineHeight="20" Margin="0,0,0,22" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <!-- 取消：仅在「确认类」弹窗出现（CancelCommand 只关闭、不执行） -->
+                    <!-- 取消：仅在「确认 / 选择」类弹窗出现（CancelCommand 只关闭、不执行） -->
                     <Button Content="取消" Command="{Binding CancelCommand}"
-                            Height="32" Width="100" Margin="0,0,8,0">
+                            Height="32" MinWidth="100" Margin="0,0,8,0">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource AppWhiteButton}">
                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -37,9 +37,23 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button x:Name="OkButton" Content="确认" Command="{Binding OkCommand}"
+                    <!-- 次按钮：仅「选择」类弹窗出现（文案与动作由 ResultVm.ShowChoice 给定） -->
+                    <Button Content="{Binding SecondaryText}" Command="{Binding SecondaryCommand}"
+                            Height="32" MinWidth="100" Margin="0,0,8,0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource AppWhiteButton}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasSecondary}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button x:Name="OkButton" Content="{Binding PrimaryText}" Command="{Binding OkCommand}"
                             Style="{StaticResource AppBlueSolidButton}"
-                            Height="32" Width="100" />
+                            Height="32" MinWidth="100" />
                 </StackPanel>
             </StackPanel>
         </Border>

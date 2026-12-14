@@ -195,7 +195,7 @@ namespace ExileKit
             catch (Exception ex)
             {
                 Log.Error("释放循环异常", ex);
-                StopRelease("释放出错：" + ex.Message);
+                StopRelease("释放出错：" + ex.Message, NoticeLevel.Error);
             }
             finally
             {
@@ -216,7 +216,7 @@ namespace ExileKit
                     _releaseHwnd = GameInput.FindGameWindow();
                     if (_releaseHwnd == IntPtr.Zero)
                     {
-                        StopRelease("游戏窗口已关闭，停止释放");
+                        StopRelease("游戏窗口已关闭，停止释放", NoticeLevel.Warning);
                         return;
                     }
                 }
@@ -262,7 +262,7 @@ namespace ExileKit
 
                 if (_cfgReleaseCount > 0 && loops >= _cfgReleaseCount)
                 {
-                    StopRelease($"已完成 {_cfgReleaseCount} 次释放，自动停止");
+                    StopRelease($"已完成 {_cfgReleaseCount} 次释放，自动停止", NoticeLevel.Success);
                     return;
                 }
             }
@@ -276,7 +276,7 @@ namespace ExileKit
             return _releaseRunning;
         }
 
-        void StopRelease(string message)
+        void StopRelease(string message, NoticeLevel level = NoticeLevel.Info)
         {
             if (!_releaseRunning) return;
             _releaseRunning = false;
@@ -286,7 +286,7 @@ namespace ExileKit
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             if (!string.IsNullOrEmpty(message))
             {
-                SetStatus(message);
+                SetStatus(level, message);
                 Log.Info(message);
             }
         }
@@ -355,7 +355,7 @@ namespace ExileKit
             _cfgReleaseOkX = v.OkX; _cfgReleaseOkY = v.OkY;
             SaveConfig();
             CloseReleaseSettings();
-            SetStatus($"释放设置已保存 · 开启 {_cfgStartHotkey} · 停止 {_cfgStopHotkey} · " +
+            SetStatus(NoticeLevel.Success, $"释放设置已保存 · 开启 {_cfgStartHotkey} · 停止 {_cfgStopHotkey} · " +
                       $"次数 {(_cfgReleaseCount == 0 ? "不限" : _cfgReleaseCount.ToString())} · 间隔 {_cfgReleaseInterval}ms");
             Log.Info($"释放设置已保存 · 开启 {_cfgStartHotkey} · 停止 {_cfgStopHotkey} · " +
                      $"次数 {_cfgReleaseCount} · 间隔 {_cfgReleaseInterval}ms · " +

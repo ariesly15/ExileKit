@@ -418,13 +418,56 @@ namespace ExileKit
         /// <summary>收起预览弹窗（PreviewVm 的「取消」/ Esc 最终都回到这里）。</summary>
         void ClosePreview() => PreviewOverlay.Visibility = Visibility.Collapsed;
 
-        /// <summary>「确认写回」：没有可写回的文件时直接返回，否则按勾选决定是否强制重建备份。</summary>
+        /// <summary>
+        /// 「确认写回」。若原版备份已因游戏更新而过期（备份里的原版属于旧版客户端），
+        /// 先弹「重建备份 / 不备份」的选择框，再把选择结果交给 <see cref="ApplyPlanAsync"/>。
+        /// 备份有效或从未备份时按原路径直写。
+        /// </summary>
         void ConfirmPreview(bool forceBackup)
         {
             if (_planWrites.Count == 0) return;
+            // 用户已在预览里勾了「强制备份」，等于已经做了决定，不再多问一次。
+            if (!forceBackup && BackupIsStale(out string staleWhy))
+            {
+                Log.Warn("备份过期 · 写回前询问是否重建 · " + staleWhy);
+                ShowChoice(
+                    "原版备份已过期",
+                    "游戏客户端已更新，现有的原版备份属于旧版本，已不适用于当前客户端，无法再用来「还原」。\n\n" +
+                    "推荐以当前客户端重建一次备份再写回。\n\n" +
+                    "· 重建备份并写回：先按当前客户端重新采集原版文件，再执行写回。旧备份会在写回成功后清除，" +
+                    "新的还原点以当前客户端为准，之后随时能还原回纯净状态。\n\n" +
+                    "· 不备份，直接写回：沿用过期的旧备份直接写回，不重建还原点。" +
+                    "本次写回后将无法还原到当前版本，日后想回到纯净原版只能用游戏自带的「修复/校验文件」。",
+                    "重建备份并写回", () => _ = ApplyPlanAsync(true),
+                    "不备份，直接写回", () => _ = ApplyPlanAsync(false));
+                return;
+            }
             _ = ApplyPlanAsync(forceBackup);
         }
 
+        /// <summary>
+        /// 原版备份是否已不适用于当前客户端（游戏更新过）。
+        /// 只看 exe 版本戳，不读客户端大文件；从未备份、备份为空、无法判定时一律返回 false——
+        /// 那些情况走正常备份流程即可，不该打扰用户。
+        /// </summary>
+        bool BackupIsStale(out string why)
+        {
+            why = "";
+            if (_session == null) return false;
+            try
+            {
+                string root = Path.Combine(_session.GameDir, "__POE_Tools_Backup");
+                if (!File.Exists(Path.Combine(root, BackupManifest.FileName))) return false;
+                var m = BackupManifest.Load(root);
+                if (m.Entries.Count == 0) return false;
+                return m.MatchesClient(StartupSnapshotStore.ReadClientStamp(_session.GameDir), out why) == false;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("备份适用性检查失败（按未过期处理）：" + ex.Message);
+                return false;
+            }
+        }
         async Task ApplyPlanAsync(bool forceBackup = false)
         {
             ShowWriteBusy("正在备份原版文件…");
@@ -491,7 +534,7 @@ namespace ExileKit
                 Log.Info($"写回完成 · {writes.Count} 个文件 · 原版备份={bdir} · 强制备份={forceBackup} · {sw.ElapsedMilliseconds}ms");
                 HideWriteBusy();
                 ShowResult(true,
-                    $"已写回 {writes.Count} 个文件（耗时 {sw.ElapsedMilliseconds}ms）。\n\n" +
+                    $"已写回 {writes.Count} 个文件（耗时 {FormatElapsed(sw.ElapsedMilliseconds)}）。\n\n" +
                     (forceBackup
                         ? $"已强制重新备份：旧备份已清除，当前备份取自本次写回前的客户端。\n{bdir}"
                         : $"原版备份：{bdir}\n（只保存首次修改前的原版文件，重复补丁不会覆盖）"));
@@ -515,6 +558,28 @@ namespace ExileKit
                     "游戏目录下没有原版备份（__POE_Tools_Backup）。\n本工具只在写回前备份被修改的文件。");
                 return;
             }
+
+            // 版本闸门：备份建立后游戏若更新过，旧原版文件覆盖面回去会直接损坏客户端。
+            // 在进确认框之前就拦住——不能在用户点了「确定」之后才失败。
+            // false = 已确认失效；null = 无法判定（exe 读不到 / 创建时间不可解析），同样不放行。
+            var backupRoot = Path.Combine(_session.GameDir, "__POE_Tools_Backup");
+            var backupManifest = BackupManifest.Load(backupRoot);
+            bool? fresh = backupManifest.MatchesClient(StartupSnapshotStore.ReadClientStamp(_session.GameDir),
+                                                       out string staleWhy);
+            if (fresh != true)
+            {
+                Log.Warn($"拒绝还原：{(fresh == false ? "原版备份已过期" : "无法确认备份版本")} · " + staleWhy);
+                ShowResult(false,
+                    (fresh == false
+                        ? "无法还原：原版备份已不适用于当前客户端。\n\n"
+                        : "无法还原：无法确认原版备份是否适用于当前客户端。\n\n") +
+                    staleWhy +
+                    (fresh == false
+                        ? "\n\n备份里的原版文件属于旧版客户端，覆盖回去会损坏当前客户端。\n"
+                        : "\n\n覆盖前无法证明备份与当前客户端同版本，风险不可逆。\n") +
+                    "请重新应用补丁，在弹出的提示里选「重建备份并写回」，用当前客户端重建备份后再还原。");
+                return;
+            }
             ShowConfirm(
                 $"将用游戏目录下的 __POE_Tools_Backup 还原 {files.Count} 个原版文件，" +
                 "客户端会回到最初（未打任何补丁）的状态。\n\n" +
@@ -535,14 +600,14 @@ namespace ExileKit
                 sw.Stop();
                 Log.Info($"还原完成 · {n} 个文件 · {sw.ElapsedMilliseconds}ms");
                 ClearManifest();   // 客户端已回到最初状态，清掉性能补丁清单
-                ShowResult(true, $"已还原 {n} 个原版文件（耗时 {sw.ElapsedMilliseconds}ms）。\n客户端已回到最初状态。");
+                ShowResult(true, $"已还原 {n} 个原版文件（耗时 {FormatElapsed(sw.ElapsedMilliseconds)}）。\n客户端已回到最初状态。");
                 await LoadAsync();
             }
             catch (Exception ex)
             {
                 SetBusy(false);
                 Log.Error("还原原版备份失败", ex);
-                ShowResult(false, "还原失败：" + ex.Message + "\n\n请确认游戏已关闭，且客户端目录可写。");
+                ShowResult(false, "还原失败：" + ex.Message);
             }
         }
     }

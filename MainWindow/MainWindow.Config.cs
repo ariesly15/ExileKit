@@ -21,6 +21,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using ExileKit.Core;
 using ExileKit.ViewModels;
+using ExileKit.Utils;
 using static ExileKit.Utils.HotkeyUtil;
 using static ExileKit.Utils.TextFormat;
 
@@ -59,6 +60,7 @@ namespace ExileKit
                         case "cnleague" when !string.IsNullOrWhiteSpace(val): _cfgCnLeague = val; break;
                         case "divinerate" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var dr) && dr > 0: _cfgDivineRate = dr; break;
                         case "minimapcolor" when !string.IsNullOrWhiteSpace(val): _cfgMinimapColor = val; break;
+                        case "theme": ThemePalette.Apply(ThemePalette.FromConfig(val)); break;
                         case "releasehoverx" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rhx) && rhx >= 0 && rhx <= 100: _cfgReleaseHoverX = rhx; break;
                         case "releasehovery" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rhy) && rhy >= 0 && rhy <= 100: _cfgReleaseHoverY = rhy; break;
                         case "releaseremovex" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rrx) && rrx >= 0 && rrx <= 100: _cfgReleaseRemoveX = rrx; break;
@@ -203,24 +205,84 @@ namespace ExileKit
                     }
                 }
                 Log.Info($"补丁清单已读 · 尸体={_manNoCorpse} 粒子={_manParticleLevel} 泥人={_manMudLevel} 技能={_manSkillBlock} 灵体={_manSpectre} 魔物={_manBeastShow}");
-                // 轻量态：启动快照已用 _.index.bin 的 length + mtime 做过失效判定，
-                // 绝不为一句警告去读 78MB 客户端文件，彻底保持「不读客户端文件」。
-                if (_session.IsLight) return;
-                try
+                // 客户端指纹与清单不符 = 上次写回的内容已被覆盖（游戏更新 / 其它工具改过客户端）。
+                // 轻量态也能判定：清单指纹与启动快照指纹都在内存里，零成本。
+                // 此时五项性能补丁在客户端里已经不存在，界面必须跟着归零，否则会出现
+                // 「小地图/去雾显示关闭、粒子/泥人却显示开启」这种自相矛盾的状态。
+                bool stale;
+                if (_session.IsLight) stale = ManifestHashStale();
+                else { try { stale = ManifestHashStale(); } catch { stale = false; } }
+                if (stale)
                 {
-                    string fp = !string.IsNullOrEmpty(_currentIndexHash)
-                        ? _currentIndexHash : _session.IndexFingerprint();
-                    if (!string.IsNullOrEmpty(_manIndexHash) && _session.PathsAvailable &&
-                        !string.Equals(_manIndexHash, fp, StringComparison.OrdinalIgnoreCase))
-                        Log.Warn("补丁清单的客户端版本指纹与当前不符（游戏可能已更新），建议重新应用。");
+                    Log.Warn("补丁清单指纹与当前客户端不符（游戏更新或其它工具改动），五项性能补丁状态重置为未应用。");
+                    ResetPerfToVanilla();
                 }
-                catch { }
             }
             catch (Exception ex) { Log.Warn("读取补丁清单失败：" + ex.Message); }
         }
 
-        /// <summary>写回成功后写清单：只记本软件本次写回的功能状态。</summary>
-        void SaveManifest()
+        /// <summary>
+        /// 客户端被换掉（游戏更新 / 其它工具）后，把五项性能补丁的「上次写回」基准与界面开关一起归零。
+        /// 为什么连界面开关一起归零：五项补丁与小地图/去雾/视距一样是写进客户端文件的，
+        /// 客户端一变就整体消失，开关必须反映客户端真实状态（小地图那三项本来就是这么做的）。
+        /// 勾选清单（魔物 / 技能 / 灵体）属于用户配置，保留不动，重新打开开关即可恢复。
+        /// </summary>
+        /// <summary>本次加载是否因为「客户端已被换掉」把五项性能补丁归零（供 LoadAsync 修正魔物磁盘基准）。</summary>
+        bool _perfReset;
+
+        void ResetPerfToVanilla()
+        {
+            bool wasOn = _manNoCorpse || _manParticleLevel > 0 || _manMudLevel > 0
+                         || _manSkillBlock || _manSpectre || _manBeastShow
+                         || _uiNoCorpse || _uiParticleLevel > 0 || _uiMudLevel > 0
+                         || _uiSkillBlock || _uiSpectre || _uiBeastShow;
+
+            _manNoCorpse = _manSkillBlock = _manSpectre = false;
+            _manParticleLevel = _manMudLevel = 0;
+            _manBeastShow = false;
+            _manBossProtect = true;
+
+            _uiNoCorpse = _uiSkillBlock = _uiSpectre = _uiBeastShow = false;
+            _uiParticleLevel = _uiMudLevel = 0;
+            _perfReset = true;
+
+            ApplyPerfUi();      // 内部用 _loadingPerf 压住事件，不会反过来改写配置
+            EchoBeastUi();
+            QueuePendingRefresh();
+            if (!wasOn) return; // 本来就是全关：只把清单指正，不打扰用户
+
+            SaveConfig();
+            // 清单立即改成「全部未应用 + 当前客户端指纹」，避免每次启动都重新判定、重复提示
+            SaveManifest(_currentIndexHash);
+            PostNotice(NoticeLevel.Warning, "客户端已更新 · 补丁状态已重置",
+                "五项性能补丁（尸体 / 粒子 / 泥人 / 技能屏蔽 / 灵体 / 魔物）都是写进客户端文件的，" +
+                "客户端一变就整体失效，界面上的开关已按「未应用」归零。" +
+                "勾选清单仍然保留，重新打开开关后点「应用」即可恢复。");
+        }
+
+        /// <summary>
+        /// 补丁清单记录的客户端指纹是否已与当前客户端不符。
+        /// 轻量态直接用启动快照带来的指纹（内存里，零成本）；完整态缺指纹时实测一次。
+        /// 索引路径解析失败时指纹不可信，不做判断（避免把解析失败误报成游戏更新）。
+        /// </summary>
+        bool ManifestHashStale()
+        {
+            if (string.IsNullOrEmpty(_manIndexHash)) return false;
+            if (_session == null || !_session.PathsAvailable) return false;
+
+            string fp = _currentIndexHash;
+            if (string.IsNullOrEmpty(fp) && !_session.IsLight)
+            {
+                try { fp = _session.IndexFingerprint(); _currentIndexHash = fp; }
+                catch { return false; }
+            }
+            return !string.IsNullOrEmpty(fp) &&
+                   !string.Equals(_manIndexHash, fp, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>写回成功后写清单：只记本软件本次写回的功能状态。
+        /// indexHashOverride 用于「客户端已变、清单作废」时把基准挪到当前客户端（此时不适合再读客户端指纹）。</summary>
+        void SaveManifest(string indexHashOverride = null)
         {
             string mp = ManifestPath;
             if (mp == null) return;
@@ -256,9 +318,15 @@ namespace ExileKit
                 root["features"] = f;
                 try
                 {
-                    string fp = _session.IndexFingerprint();
-                    root["indexHash"] = fp;
-                    _currentIndexHash = fp;   // 写回后 index 已变化，同步给启动快照
+                    // 有外部给定的指纹就用它：归零场景下客户端已经被换掉，再读一次既没意义也更慢
+                    string fp = indexHashOverride;
+                    if (string.IsNullOrEmpty(fp) && _session != null) fp = _session.IndexFingerprint();
+                    if (!string.IsNullOrEmpty(fp))
+                    {
+                        root["indexHash"] = fp;
+                        _currentIndexHash = fp;   // 写回后 index 已变化，同步给启动快照
+                        _manIndexHash = fp;       // 基准同步，避免同一会话里反复判定成「已过期」
+                    }
                 }
                 catch { }
                 string tmp = mp + ".tmp";
@@ -298,6 +366,7 @@ namespace ExileKit
                     "CnLeague=" + _cfgCnLeague,
                     "DivineRate=" + _cfgDivineRate.ToString("0.##"),
                     "MinimapColor=" + _uiMinimapColor,
+                    "Theme=" + ThemePalette.ToConfig(ThemePalette.Current),
                     "ReleaseHoverX=" + _cfgReleaseHoverX.ToString("0.#", CultureInfo.InvariantCulture),
                     "ReleaseHoverY=" + _cfgReleaseHoverY.ToString("0.#", CultureInfo.InvariantCulture),
                     "ReleaseRemoveX=" + _cfgReleaseRemoveX.ToString("0.#", CultureInfo.InvariantCulture),
@@ -333,7 +402,7 @@ namespace ExileKit
             {
                 Log.Warn("配置写入失败: " + ex.Message);
                 // 明确告知用户，避免「已保存」的错觉
-                if (_uiReady) SetStatus("警告：配置保存失败，请检查目录权限（" + ex.Message + "）");
+                if (_uiReady) SetStatus(NoticeLevel.Warning, "配置保存失败，请检查目录权限（" + ex.Message + "）");
             }
         }
     }

@@ -55,6 +55,16 @@ namespace ExileKit
                 Log.Error("致命未处理异常", a.ExceptionObject as Exception);
 
             Log.Info("========== 应用启动 ==========");
+
+            // 原生标题栏归 DWM 管，WPF 改不到；深色主题下不同步会留一条白标题栏。
+            // 类处理器对之后创建的所有窗口都生效（主窗口与各弹窗），不必逐个窗口写代码。
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler((s, _) =>
+                {
+                    if (s is Window w)
+                        Utils.WindowChrome.SetDarkTitleBar(w, Utils.ThemePalette.IsDark);
+                }));
+
             base.OnStartup(e);   // 放在最后：MainWindow 构造期间的异常也能被上面的处理器捕获
         }
 

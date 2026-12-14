@@ -7,7 +7,7 @@
           IsVisibleChanged="Root_IsVisibleChanged">
         <!-- MaxWidth + Stretch：宽窗口时固定 600 居中，窗口变窄时自动收缩，避免溢出被裁 -->
         <Border MaxWidth="600" MaxHeight="640" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="20,0" Background="White" CornerRadius="12" Padding="20,16"
+                Margin="20,0" Background="{DynamicResource CardBgBrush}" CornerRadius="12" Padding="20,16"
                 Effect="{StaticResource PopShadow}">
             <Grid>
                 <Grid.RowDefinitions>
@@ -20,22 +20,22 @@
                 <!-- 标题 -->
                 <StackPanel Grid.Row="0" Orientation="Horizontal">
                     <Grid Width="22" Height="22" VerticalAlignment="Top" Margin="0,2,0,0">
-                        <Ellipse Fill="#FCEBEB" />
+                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
                         <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets" FontSize="11"
-                                   Foreground="#C62828"
+                                   Foreground="{DynamicResource AccentBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <StackPanel Margin="10,0,0,0">
                         <TextBlock Text="国服价格" FontSize="16" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextMain}" />
+                                   Foreground="{DynamicResource TextMain}" />
                         <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
-                                   Foreground="{StaticResource SecondaryText}" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource SecondaryText}" Margin="0,2,0,0"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>
 
                 <!-- 统计：中位数 / 平均数 / 样本 -->
-                <Border Grid.Row="1" Background="#F7F8FA" CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
+                <Border Grid.Row="1" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -43,19 +43,19 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="中位数" FontSize="10.5" Foreground="#9AA0A6" />
+                            <TextBlock Text="中位数" FontSize="10.5" Foreground="{DynamicResource MutedText}" />
                             <TextBlock Text="{Binding Median}" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
+                                       Foreground="{DynamicResource TextMain}" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="平均数" FontSize="10.5" Foreground="#9AA0A6" />
+                            <TextBlock Text="平均数" FontSize="10.5" Foreground="{DynamicResource MutedText}" />
                             <TextBlock Text="{Binding Average}" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
+                                       Foreground="{DynamicResource TextMain}" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="样本 / 挂单" FontSize="10.5" Foreground="#9AA0A6" />
+                            <TextBlock Text="样本 / 挂单" FontSize="10.5" Foreground="{DynamicResource MutedText}" />
                             <TextBlock Text="{Binding Sample}" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMain}" Margin="0,2,0,0" />
+                                       Foreground="{DynamicResource TextMain}" Margin="0,2,0,0" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -68,7 +68,7 @@
                         <ItemsControl ItemsSource="{Binding Listings}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="#F7F8FA" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
+                                    <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -78,20 +78,20 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Price}" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{StaticResource TextMain}"
+                                                       Foreground="{DynamicResource TextMain}"
                                                        VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" />
                                             <TextBlock Grid.Column="1" Text="{Binding ChaosText}" FontSize="11"
-                                                       Foreground="{StaticResource SecondaryText}"
+                                                       Foreground="{DynamicResource SecondaryText}"
                                                        VerticalAlignment="Center" Margin="22,0,0,0" />
                                             <TextBlock Grid.Column="3" Text="{Binding Seller}" FontSize="11"
-                                                       Foreground="{StaticResource SecondaryText}"
+                                                       Foreground="{DynamicResource SecondaryText}"
                                                        VerticalAlignment="Center" MaxWidth="260"
                                                        HorizontalAlignment="Right"
                                                        TextTrimming="CharacterEllipsis"
                                                        ToolTip="{Binding Seller}" />
                                             <TextBlock Grid.Column="4" Text="{Binding Time}" FontSize="11"
-                                                       Foreground="#9AA0A6" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource MutedText}" VerticalAlignment="Center"
                                                        HorizontalAlignment="Right" Margin="12,0,0,0" />
                                         </Grid>
                                     </Border>
@@ -102,7 +102,7 @@
 
                     <!-- 空态 / 加载态 / 错误态 -->
                     <TextBlock Text="{Binding Empty}" FontSize="12.5"
-                               Foreground="#9AA0A6" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" TextAlignment="Center"
                                Margin="8,30,8,30" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -119,7 +119,7 @@
 
                 <!-- 底部 -->
                 <StackPanel Grid.Row="3" Margin="0,10,0,0">
-                    <TextBlock Text="{Binding Hint}" FontSize="10.5" Foreground="#B0B4BB"
+                    <TextBlock Text="{Binding Hint}" FontSize="10.5" Foreground="{DynamicResource MutedText}"
                                TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,10" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="关闭" Command="{Binding CloseCommand}"

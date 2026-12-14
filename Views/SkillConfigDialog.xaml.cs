@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using ExileKit.ViewModels;
@@ -14,6 +15,15 @@ namespace ExileKit.Views
         }
 
         SkillConfigVm Vm => DataContext as SkillConfigVm;
+
+        /// <summary>右侧内边距自适应：空搜索时不留空白，有内容时才为内嵌清除按钮让位，避免固定大内边距产生大片空白。</summary>
+        void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            // 按钮宽 22 + 右间距 4 = 26；图标靠右，右侧不再留大片空白
+            SearchBox.Padding = string.IsNullOrEmpty(SearchBox.Text)
+                ? new Thickness(9, 0, 9, 0)
+                : new Thickness(9, 0, 26, 0);
+        }
 
         void Root_KeyDown(object sender, KeyEventArgs e)
         {

@@ -7,11 +7,11 @@
           MouseLeftButtonDown="Root_MouseLeftButtonDown" PreviewKeyDown="Root_PreviewKeyDown">
         <!-- MaxWidth + Stretch：宽窗口时固定 404 居中，窗口变窄时自动收缩，避免溢出被裁 -->
         <Border MaxWidth="404" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Margin="20,0" Background="White" CornerRadius="12" Padding="22,18"
+                Margin="20,0" Background="{DynamicResource CardBgBrush}" CornerRadius="12" Padding="22,18"
                 Effect="{StaticResource PopShadow}">
             <StackPanel>
                 <TextBlock Text="释放设置" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMain}" Margin="0,0,0,12" />
+                           Foreground="{DynamicResource TextMain}" Margin="0,0,0,12" />
 
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -33,7 +33,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- 快捷键（点输入框后直接按组合键） -->
-                    <TextBlock Grid.Row="0" Text="开启快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="0" Text="开启快捷键" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <TextBox Grid.Row="0" Grid.Column="1" Height="28" Width="150"
                              HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
@@ -41,7 +41,7 @@
                              Text="{Binding StartHotkey, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
 
-                    <TextBlock Grid.Row="1" Text="停止快捷键" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="1" Text="停止快捷键" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <TextBox Grid.Row="1" Grid.Column="1" Height="28" Width="150"
                              HorizontalAlignment="Left" IsReadOnly="True" Cursor="Hand"
@@ -50,119 +50,119 @@
                              ToolTip="点击后按下组合键（需包含 Ctrl / Alt / Shift）" />
 
                     <!-- 执行次数：0 = 不限制 -->
-                    <TextBlock Grid.Row="2" Text="执行次数" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="2" Text="执行次数" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="80" Height="28" FontSize="13"
                                  Text="{Binding CountText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
                     <!-- 间隔时间 -->
-                    <TextBlock Grid.Row="3" Text="间隔时间" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="3" Text="间隔时间" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBox Width="80" Height="28" FontSize="13"
                                  Text="{Binding IntervalText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
                     <!-- 三步之间的等待 -->
-                    <TextBlock Grid.Row="4" Text="① 悬停后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="4" Text="① 悬停后等待" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding HoverWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="5" Text="点击前缓冲" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="5" Text="点击前缓冲" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding MoveWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="6" Text="② 点击后等待" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="6" Text="② 点击后等待" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,10" />
                     <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding DialogWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="#9CA3AF"
+                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="{DynamicResource MutedText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
                     <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="点击坐标（相对游戏窗口的百分比）"
-                               FontSize="12.5" Foreground="{StaticResource SecondaryText}" Margin="0,2,0,8" />
+                               FontSize="12.5" Foreground="{DynamicResource SecondaryText}" Margin="0,2,0,8" />
 
                     <!-- ① 魔物卡片 -->
-                    <TextBlock Grid.Row="8" Text="① 魔物卡片" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="8" Text="① 魔物卡片" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding HoverXText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding HoverYText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,0,0" />
                     </StackPanel>
 
                     <!-- ② X 按钮 -->
-                    <TextBlock Grid.Row="9" Text="② X 按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="9" Text="② X 按钮" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,8" />
                     <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding RemoveXText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding RemoveYText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,0,0" />
                     </StackPanel>
 
                     <!-- ③ 确定按钮 -->
-                    <TextBlock Grid.Row="10" Text="③ 确定按钮" FontSize="13" Foreground="{StaticResource SecondaryText}"
+                    <TextBlock Grid.Row="10" Text="③ 确定按钮" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                VerticalAlignment="Center" Margin="0,0,10,0" />
                     <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
-                        <TextBlock Text="X" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="X" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding OkXText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock Text="Y" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="Y" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding OkYText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="%" FontSize="12.5" Foreground="{StaticResource SecondaryText}"
+                        <TextBlock Text="%" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="4,0,0,0" />
                     </StackPanel>
                 </Grid>
 
                 <!-- 校验提示（空文本自动收起，由 ViewModel 的 Hint 驱动） -->
-                <TextBlock Text="{Binding Hint}" FontSize="12" Foreground="{StaticResource AccentBrush}"
+                <TextBlock Text="{Binding Hint}" FontSize="12" Foreground="{DynamicResource AccentBrush}"
                            TextWrapping="Wrap" Margin="0,10,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">

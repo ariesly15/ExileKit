@@ -43,15 +43,28 @@ namespace ExileKit.ViewModels
         static readonly Brush GrayTint = new SolidColorBrush(Color.FromArgb(0x96, 0xF4, 0xF5, 0xF8));  // 普通 → 灰
         static readonly Brush FirstBornTint = new SolidColorBrush(Color.FromArgb(0x96, 0xE6, 0xF1, 0xFB)); // 初子 → 淡蓝
 
+        // 深色主题专用：淡色叠在深底上会变成刺眼的灰白，改用同色相的暗调，
+        // 透明度略降以免暗底上完全糊成一片
+        static readonly Brush RedTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x5C, 0x2A, 0x26));
+        static readonly Brush YellowTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x5A, 0x4A, 0x1C));
+        static readonly Brush GrayTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x2A, 0x2D, 0x36));
+        static readonly Brush FirstBornTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x1E, 0x34, 0x55));
+
         public string TypeLabel => Source.TypeLabel;
         public bool IsFirstBorn => IsFirstBornId(Source.MonsterId);
         /// <summary>初子行名称右侧的小标签。</summary>
         public Visibility FirstBornTag => IsFirstBorn ? Visibility.Visible : Visibility.Collapsed;
-        /// <summary>名称单元格背景：初子→淡蓝，红→浅红，黄→淡黄，普通→灰。</summary>
-        public Brush TintBrush =>
-            IsFirstBorn ? FirstBornTint :
-            Source.BeastType == "red" ? RedTint :
-            Source.BeastType == "yellow" ? YellowTint : GrayTint;
+        /// <summary>名称单元格背景：初子→淡蓝，红→浅红，黄→淡黄，普通→灰。
+        /// 浅色/深色主题各一套，深色下用暗调避免整列发白。</summary>
+        public Brush TintBrush => Utils.ThemePalette.IsDark
+            ? (IsFirstBorn ? FirstBornTintDark : Source.BeastType == "red" ? RedTintDark :
+               Source.BeastType == "yellow" ? YellowTintDark : GrayTintDark)
+            : (IsFirstBorn ? FirstBornTint : Source.BeastType == "red" ? RedTint :
+               Source.BeastType == "yellow" ? YellowTint : GrayTint);
+
+        /// <summary>主题切换后只重发染色通知，避免逐行整表刷新带来的多余重排。</summary>
+        public void RefreshTint() =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TintBrush)));
         public string Name => Source.Name;
         public string NameEn => Source.NameEn;
         public string FullName => string.IsNullOrEmpty(Source.MonsterId)

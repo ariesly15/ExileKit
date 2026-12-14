@@ -20,7 +20,9 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ExileKit.Core;
+using ExileKit.Controls;
 using ExileKit.ViewModels;
+using ExileKit.Utils;
 using static ExileKit.Utils.HotkeyUtil;
 using static ExileKit.Utils.TextFormat;
 
@@ -109,13 +111,16 @@ namespace ExileKit
             MarkPerfChanged();
         }
 
-        /// <summary>卡片副标题：当前清单里隐藏了多少个魔物。</summary>
+        /// <summary>卡片副标题：当前清单里选了多少个魔物要隐藏。
+        /// 开关关着时文案改口径——那只是「待隐藏的勾选」，客户端尚未改动，否则容易被读成「已生效」。</summary>
         void UpdateBeastCountText()
         {
             if (BeastCountText == null) return;
             int hidden = _session == null ? 0 : _session.Rows.Count(r => !r.Shown);
             BeastCountText.Text = hidden > 0
-                ? $"清单已隐藏 {hidden} 个魔物 · 其余全部显示"
+                ? (_uiBeastShow
+                    ? $"清单已隐藏 {hidden} 个魔物 · 其余全部显示"
+                    : $"清单已选 {hidden} 个魔物待隐藏 · 开关未开启，尚未写入客户端")
                 : "按清单隐藏指定魔物，保留要抓的";
         }
 
@@ -512,38 +517,94 @@ namespace ExileKit
             UpdateViewDistRow();
         }
 
-        // ---------- 待应用计数 ----------
-        /// <summary>按功能项计数（魔物/小地图/视距/去雾各算 1 项），具体文件数在预览里显示。</summary>
-        int CountPendingFiles(out int beastChanged)
+        // ---------- 待应用计数 + 卡片改动标记 ----------
+        // 卡片"已改动"样式：边框跟随当前主题主色，背景用主色的极淡混合，深浅主题都可读。
+        static Brush ThemeBrush(string key)
+            => Application.Current?.Resources[key] as Brush
+               ?? Brushes.Transparent;
+
+        /// <summary>
+        /// 以底色为基准向主色混入 k 比例，返回冻结后的画刷。
+        /// 深色主题下不能直接铺淡色（会整块发白），必须从底色出发混染。
+        /// </summary>
+        static SolidColorBrush MixTowardAccent(string baseKey, string accentKey, double k)
         {
+            var b = (ThemeBrush(baseKey) as SolidColorBrush)?.Color ?? Colors.Transparent;
+            var a = (ThemeBrush(accentKey) as SolidColorBrush)?.Color ?? Colors.Transparent;
+            var mixed = Color.FromRgb(
+                (byte)(b.R + (a.R - b.R) * k),
+                (byte)(b.G + (a.G - b.G) * k),
+                (byte)(b.B + (a.B - b.B) * k));
+            var brush = new SolidColorBrush(mixed);
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>改动卡片的浅底色：底色混入 10% 主色。</summary>
+        static Brush ChangedCardBackground()
+            => MixTowardAccent(ThemePalette.KCardBg, ThemePalette.KAccent, 0.10);
+
+        /// <summary>改动卡片的描边：只混 18% 主色，接近常态描边，让流光自己成为视觉焦点。</summary>
+        static Brush ChangedCardStroke()
+            => MixTowardAccent(ThemePalette.KCardStroke, ThemePalette.KAccent, 0.18);
+
+        /// <summary>九张卡片的待应用状态；卡片高亮与顶部计数共用同一份判定，避免两处逻辑漂移。</summary>
+        sealed class CardPendingState
+        {
+            public bool Minimap, Fog, View, NoCorpse, Particle, Mud, Beast, Skill, Spectre;
+            public int Count => (Minimap ? 1 : 0) + (Fog ? 1 : 0) + (View ? 1 : 0)
+                              + (NoCorpse ? 1 : 0) + (Particle ? 1 : 0) + (Mud ? 1 : 0)
+                              + (Beast ? 1 : 0) + (Skill ? 1 : 0) + (Spectre ? 1 : 0);
+        }
+
+        /// <summary>一次算清每张卡片是否与目标态不一致；魔物变更行数单独回传供预览使用。</summary>
+        CardPendingState ComputeCardPending(out int beastChanged)
+        {
+            var s = new CardPendingState();
             beastChanged = 0;
-            if (_session == null || _diskShown.Count == 0) return 0;
+            if (_session == null || _diskShown.Count == 0) return s;
+
             foreach (var r in _session.Rows)
                 if (_diskShown.TryGetValue(r.Row, out var d) && d != r.Shown) beastChanged++;
+
             // 魔物：开关打开 = 清单与客户端不一致才要写；开关关闭 = 客户端只要还有隐藏行就得还原。
-            // 判定完全基于客户端实际状态（_diskShown），不依赖 manifest 记录，避免误报/漏报：
-            // 开开关但清单本来就与客户端一致时不该写任何文件，关开关但客户端仍是隐藏态时必须还原。
-            bool beastPending = _uiBeastShow ? beastChanged > 0 : _diskShown.Values.Any(v => !v);
-            int n = beastPending ? 1 : 0;
+            // 判定完全基于客户端实际状态（_diskShown），不依赖 manifest 记录，避免误报/漏报。
+            s.Beast = _uiBeastShow ? beastChanged > 0 : _diskShown.Values.Any(v => !v);
+
             if (_session.PathsAvailable)
             {
-                if (_uiMinimap != _diskMinimap ||
-                    (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair))) n++;
-                if (_uiViewOn != _diskViewOn ||
-                    (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult)) n++;
-                if (_uiFog != _diskFog) n++;
+                s.Minimap = _uiMinimap != _diskMinimap ||
+                            (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair));
+                s.View = _uiViewOn != _diskViewOn ||
+                         (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult);
+                s.Fog = _uiFog != _diskFog;
             }
-            // 性能补丁：与目标状态不一致时各算 1 项（只读 manifest，不扫描客户端）
-            if (_uiNoCorpse != _manNoCorpse) n++;
-            if (_uiParticleLevel != _manParticleLevel) n++;
-            if (_uiMudLevel != _manMudLevel) n++;
-            // 开关关着时勾选清单不产生任何补丁，改动它不应让主页出现「应用」按钮；
-            // 只有开关本身变化，或开关打开时清单/档位变化才算待应用。
-            if (_uiSkillBlock != _manSkillBlock
-                || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)))) n++;
-            if (_uiSpectre != _manSpectre
-                || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres))) n++;
-            return n;
+            // 性能补丁：与目标态不一致时各算 1 项（只读 manifest，不扫描客户端）。
+            s.NoCorpse = _uiNoCorpse != _manNoCorpse;
+            s.Particle = _uiParticleLevel != _manParticleLevel;
+            s.Mud = _uiMudLevel != _manMudLevel;
+            // 开关关着时勾选清单不产生任何补丁：只有开关本身变化，或开关打开时清单/档位变化才算改动。
+            s.Skill = _uiSkillBlock != _manSkillBlock
+                      || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)));
+            s.Spectre = _uiSpectre != _manSpectre
+                        || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres));
+            return s;
+        }
+
+        static void MarkCard(Border card, bool changed)
+        {
+            if (card == null) return;
+            // 强调交给边框流光（AntD BorderBeam）：描边不再加粗、不再用实心主色，
+            // 只留一条混了 40% 主色的"轨道"，否则实线 + 流光两道高亮叠在边缘会发脏。
+            card.BorderBrush = changed ? ChangedCardStroke() : ThemeBrush(ThemePalette.KCardStroke);
+            card.Background = changed ? ChangedCardBackground() : ThemeBrush(ThemePalette.KCardBg);
+            card.BorderThickness = new Thickness(1);   // 常亮 1px，避免改动时内容被顶 0.4px
+            if (card is BeamBorder beam)
+            {
+                beam.BeamBrush = ThemeBrush(ThemePalette.KAccent);
+                beam.BeamActive = changed;
+            }
+            card.ToolTip = changed ? "此项有未应用的改动，点顶部「应用」写回客户端" : null;
         }
 
         /// <summary>五项性能补丁是否有任一项与上次写回的清单不一致（需要重建写回计划）。</summary>
@@ -572,7 +633,8 @@ namespace ExileKit
 
         void RefreshPendingUi()
         {
-            int files = CountPendingFiles(out _);
+            var pending = ComputeCardPending(out _);
+            int files = pending.Count;
             ApplyCountText.Text = files > 0 ? $"共 {files} 项改动" : "";
             // 顶部「改动数 + 应用」是唯一的待应用入口；与客户端一致时整体隐藏。
             // 注意：可见性只看「有无改动」，不看 busy/禁用状态——否则构建预览期间按钮会闪隐
@@ -580,6 +642,17 @@ namespace ExileKit
             BtnApplyTop.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             ApplyCountText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             BtnApplyTop.IsEnabled = show && ToolbarEnabled && !_planBusy;
+
+            // 卡片高亮：只在使用中可见的画面增强页标记，与顶部计数同一份判定。
+            MarkCard(CardMinimap, pending.Minimap);
+            MarkCard(CardFog, pending.Fog);
+            MarkCard(CardViewDist, pending.View);
+            MarkCard(CardNoCorpse, pending.NoCorpse);
+            MarkCard(CardParticle, pending.Particle);
+            MarkCard(CardMud, pending.Mud);
+            MarkCard(CardBeast, pending.Beast);
+            MarkCard(CardSkillBlock, pending.Skill);
+            MarkCard(CardSpectre, pending.Spectre);
         }
     }
 }

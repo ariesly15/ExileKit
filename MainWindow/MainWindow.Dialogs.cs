@@ -33,13 +33,8 @@ namespace ExileKit
 
         WriteBusyVm _writeBusyVm;   // 写入进度遮罩
 
-        // 可见性全部由代码统一管理（本地值优先级高于样式触发器，避免空文本残留占位）
-        void SetStatus(string text)
-        {
-            StatusText.Text = text;
-            StatusText.Visibility = string.IsNullOrEmpty(text)
-                ? Visibility.Collapsed : Visibility.Visible;
-        }
+        // 底部通知条（Controls/NoticeBar）的写入统一走 MainWindow.Notices.cs 的 SetStatus 重载，
+        // 可见性由组件自己按「有消息 / 有 chip」判断，这里不再直接碰控件。
 
         // ---------- 操作结果弹窗（成功 / 失败 / 二次确认） ----------
         // 卡片本体、图标画刷与「确认 / 取消」命令都在 Views/ResultDialog + ViewModels/ResultVm 里；
@@ -59,6 +54,15 @@ namespace ExileKit
             ResultOverlay.Visibility = Visibility.Visible;
         }
 
+        /// <summary>显示选择弹窗：主按钮执行 onPrimary（推荐项），次按钮执行 onSecondary，取消 / Esc 都不执行。</summary>
+        void ShowChoice(string title, string message,
+                        string primaryText, Action onPrimary,
+                        string secondaryText, Action onSecondary)
+        {
+            _resultVm.ShowChoice(title, message, primaryText, onPrimary, secondaryText, onSecondary);
+            ResultOverlay.Visibility = Visibility.Visible;
+        }
+
         /// <summary>收起结果弹窗（ResultVm 的确认 / 取消最终都回到这里）。</summary>
         void CloseResult() => ResultOverlay.Visibility = Visibility.Collapsed;
 
@@ -69,8 +73,7 @@ namespace ExileKit
             BusyPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             // 加载态显示在数据区中央（与空态同一位置），此时隐藏空态文案，结束后按记录恢复
             BeastConfigView.SetEmptyHintSuppressed(busy);
-            StatusText.Visibility = busy || string.IsNullOrEmpty(StatusText.Text)
-                ? Visibility.Collapsed : Visibility.Visible;
+            NoticeBar.IsSuppressed = busy;   // 加载遮罩期间整条收起，避免计时器在遮罩后面空转
             // 未加载 / 加载中：应用按钮、行情刷新按钮均禁用
             ToolbarEnabled = !busy && _session != null;
             RefreshPendingUi();

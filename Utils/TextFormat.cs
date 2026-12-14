@@ -51,6 +51,19 @@ namespace ExileKit.Utils
         public static string FormatChaosCell(double v)
             => (v < 10 ? v.ToString("0.#") : v.ToString("#,0.#")) + "c";
 
+        /// <summary>耗时可读化：不足 1 秒用毫秒，1 分钟内用秒（1 位小数），超过 1 分钟用「x 分 y 秒」。</summary>
+        public static string FormatElapsed(long ms)
+        {
+            if (ms < 0) ms = 0;
+            if (ms < 1000) return ms + " 毫秒";
+            if (ms < 60_000)
+                return (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " 秒";
+            int min = (int)(ms / 60_000);
+            double sec = (ms % 60_000) / 1000.0;
+            if (sec < 0.05) return min + " 分";
+            return min + " 分 " + sec.ToString("0.#", CultureInfo.InvariantCulture) + " 秒";
+        }
+
         /// <summary>挂单时间相对描述（Indexed 为 UTC）。</summary>
         public static string RelTime(DateTime utc)
         {

@@ -28,5 +28,9 @@ desktop.ini
 .workbuddy/*.bak*
 .workbuddy/*.patch
 
+# Local diagnostic probes and NuGet cache (throwaway harnesses, regenerate on demand)
+.workbuddy/probe*/
+.workbuddy/cli-home/
+
 # Local SSH key for pushing (never commit private keys)
 .workbuddy/ssh/
