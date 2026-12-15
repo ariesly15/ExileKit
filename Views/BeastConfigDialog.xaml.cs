@@ -94,9 +94,6 @@ namespace ExileKit.Views
             ApplyEmptyHintVisibility();
         }
 
-        /// <summary>弹窗底部提示（开关关闭 / 隐藏数量）。</summary>
-        public void SetHint(string text) => BeastConfigHint.Text = text;
-
         /// <summary>表头三态复选框：全选 / 部分选中 / 全部没选中。</summary>
         public void SetHeaderState(bool? isChecked, string toolTip)
         {

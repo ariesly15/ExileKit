@@ -214,8 +214,6 @@ namespace ExileKit
             QueuePendingRefresh();
             UpdateShowHeader();
             UpdateBeastCountText();
-            if (BeastConfigOverlay != null && BeastConfigOverlay.Visibility == Visibility.Visible)
-                UpdateBeastConfigHint();
         }
 
         public MainWindow()

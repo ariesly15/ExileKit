@@ -419,7 +419,8 @@
                                         <TextBlock Text="魔物显示" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextMain}" />
                                         <TextBlock x:Name="BeastCountText" Text="按清单隐藏指定魔物，保留要抓的"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0"
+                                                   ToolTip="注意：取消勾选红魔物会把它变成黄魔物，其红魔物工艺将失效。需要正常做工艺的红魔物请保持勾选。" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="BtnBeastConfig" Grid.Column="1" Content="配置" Click="BtnBeastConfig_Click"

@@ -107,7 +107,6 @@ namespace ExileKit
             if (_loadingPerf) return;
             _uiBeastShow = TglBeastShow.IsChecked == true;
             UpdateBeastCountText();
-            UpdateBeastConfigHint();
             MarkPerfChanged();
         }
 

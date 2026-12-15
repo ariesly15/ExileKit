@@ -370,11 +370,14 @@
             </Setter>
         </Style>
 
+        <!-- 输入框清除按钮显隐：ShowClearButton=true 且已有文字才显示 -->
+        <ui:ClearButtonVisibility x:Key="ClearBtnVis" />
+
         <!-- ============ TextBox：Ant Design 风格 ============
-             1px 常规描边 + 圆角 6；悬停换主色浅调描边；聚焦换主色描边并加 2px 半透明光晕。
-             光晕层常驻占位（默认 Transparent），聚焦只换颜色，文字与光标零位移。
-             内容内边距 9 → 连同 2px 光晕 + 1px 描边，文字距控件边缘 12px，
-             与 AntD 的 paddingInline 11 视觉一致。 -->
+             1px 常规描边 + 圆角 6；悬停换主色浅调描边；聚焦换主色描边并向外加 2px 半透明光晕。
+             光晕层用负外边距向外扩，不挤占 bd —— 输入框可见边框铺满控件高度（32），
+             与同高按钮 / 下拉框的边框严格齐平；聚焦只换颜色，文字与光标零位移。
+             内容内边距 9 → 连同 1px 描边，文字距控件边缘 10px。 -->
         <Style TargetType="TextBox">
             <Setter Property="Height" Value="32" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -388,8 +391,11 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="ring" Background="Transparent" BorderThickness="2"
-                                CornerRadius="8" BorderBrush="Transparent">
+                        <Grid>
+                            <!-- 聚焦光晕：负外边距向外扩 2px，不参与内部布局 → 可见边框与同高按钮/下拉框齐平 -->
+                            <Border x:Name="ring" Background="Transparent" BorderThickness="2"
+                                    CornerRadius="8" BorderBrush="Transparent" Margin="-2"
+                                    IsHitTestVisible="False" />
                             <Border x:Name="bd" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="1" CornerRadius="6">
@@ -414,9 +420,41 @@
                                                IsHitTestVisible="False"
                                                TextTrimming="CharacterEllipsis"
                                                Visibility="Collapsed" />
+                                    <!-- 清除按钮：仅 ui:Input.ShowClearButton=true 且有文字时出现。
+                                         默认不参与布局，不影响未开启该附加属性的其它 TextBox。 -->
+                                    <Button x:Name="clearBtn"
+                                            Command="{x:Static ui:Input.ClearTextCommand}"
+                                            CommandParameter="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                                            Focusable="False" Cursor="Hand" ToolTip="清空"
+                                            Width="20" Height="20" HorizontalAlignment="Right"
+                                            VerticalAlignment="Center" Margin="0,0,6,0">
+                                        <Button.Visibility>
+                                            <MultiBinding Converter="{StaticResource ClearBtnVis}">
+                                                <Binding Path="(ui:Input.ShowClearButton)" RelativeSource="{RelativeSource TemplatedParent}" />
+                                                <Binding Path="Text" RelativeSource="{RelativeSource TemplatedParent}" />
+                                            </MultiBinding>
+                                        </Button.Visibility>
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="cbg" Background="Transparent" CornerRadius="10">
+                                                    <TextBlock x:Name="cico" Text="&#xE711;" FontFamily="Segoe MDL2 Assets"
+                                                               FontSize="11" Foreground="{DynamicResource InputPlaceholderBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="cico" Property="Foreground" Value="{DynamicResource SecondaryText}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter TargetName="cico" Property="Foreground" Value="{DynamicResource TextMain}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
                                 </Grid>
                             </Border>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <!-- 内容为空时显示占位文字；一旦有输入立即收起 -->
                             <Trigger Property="Text" Value="">
@@ -454,15 +492,18 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="PasswordBox">
-                        <Border x:Name="ring" Background="Transparent" BorderThickness="2"
-                                CornerRadius="8" BorderBrush="Transparent">
+                        <Grid>
+                            <!-- 聚焦光晕同 TextBox：负外边距向外扩，不挤占可见边框高度 -->
+                            <Border x:Name="ring" Background="Transparent" BorderThickness="2"
+                                    CornerRadius="8" BorderBrush="Transparent" Margin="-2"
+                                    IsHitTestVisible="False" />
                             <Border x:Name="bd" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="1" CornerRadius="6">
                                 <!-- 同 TextBox：内边距由 PasswordBoxView 自己按 Padding 排版，模板不要再加 Margin -->
                                 <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
                             </Border>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InputBorderHoverBrush}" />

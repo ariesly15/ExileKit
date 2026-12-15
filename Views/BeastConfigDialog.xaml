@@ -20,8 +20,18 @@
                 <StackPanel Grid.Row="0" Margin="0,0,0,10">
                     <TextBlock Text="魔物显示" FontSize="16" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextMain}" />
-                    <TextBlock Text="勾选 = 在游戏里显示，取消勾选 = 隐藏。改完点「完成」，再点顶部「应用」写回客户端。"
+                    <TextBlock Text="取消勾选 = 小地图隐藏（工艺也不可用）。改完点「完成」，再点顶部「应用」写回客户端。"
                                FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <!-- 风险说明：此处"隐藏"改的是 bestiarycapturablemonsters.datc64 的红/黄野兽标记位，
+                         取消勾选一只红野兽会把它变成黄野兽，其专属魔物园工艺随之失效；且必需格有服务端校验。
+                         客户端数据里"图标颜色 / 红黄身份 / 工艺"是同一个位，无法只隐藏而不影响工艺。 -->
+                    <Border Margin="0,8,0,0" Padding="9,7" CornerRadius="6"
+                            Background="#FFF4E5" BorderBrush="#F0B357" BorderThickness="1">
+                        <TextBlock TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="#8A4B08">
+                            <Run FontWeight="SemiBold" Text="注意：" />
+                            <Run Text="如需正常做工艺，请保持红魔物为勾选状态。配方必需格还有服务端校验，改这类数据存在账号风险。" />
+                        </TextBlock>
+                    </Border>
                 </StackPanel>
 
                 <!-- 筛选栏：左侧名称过滤 + 复制已选中名称（加载完成前禁用，避免误操作）；右侧释放设置入口 -->
@@ -29,16 +39,17 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left"
                                 IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
 
-                                <Grid Width="120">
+                                <Grid Width="200">
                                     <!-- 名称过滤：支持中英文（同时匹配中文名 Name 与英文名 NameEn）；
-                                         占位文字由输入框组件渲染，与光标同一基线 -->
+                                         占位文字与清除按钮都由公共输入框组件渲染 -->
                                     <TextBox x:Name="FilterBox" VerticalContentAlignment="Center"
-                                             Padding="9,0" TextChanged="FilterBox_TextChanged"
+                                             Padding="9,0,30,0" TextChanged="FilterBox_TextChanged"
                                              ui:Input.Placeholder="输入名称过滤…"
+                                             ui:Input.ShowClearButton="True"
                                              ToolTip="按名称过滤（中文或英文，包含即匹配）。清空 = 全部显示" />
                                 </Grid>
                                 <!-- 复制已选中（勾选）魔物名称，多个用 | 分割 -->
-                                <Button x:Name="BtnCopyNames" Width="34" Height="34" Margin="8,0,0,0"
+                                <Button x:Name="BtnCopyNames" Width="34" Height="32" Margin="8,0,0,0"
                                         Style="{StaticResource AppWhiteButton}" Padding="0"
                                         Focusable="False" Click="BtnCopyNames_Click"
                                         ToolTip="复制已选中魔物名称">
@@ -48,7 +59,7 @@
                     </StackPanel>
 
                     <!-- 释放设置入口：释放本身由全局快捷键开始 / 停止，这里只管参数 -->
-                    <Button x:Name="BtnReleaseSettings" Width="34" Height="34" Padding="0"
+                    <Button x:Name="BtnReleaseSettings" Width="34" Height="32" Padding="0"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
                             Style="{StaticResource AppWhiteButton}"
                             Focusable="False" Click="BtnReleaseSettings_Click"
@@ -465,13 +476,9 @@
                          </Grid>
                 </Border>
 
-                <StackPanel Grid.Row="3" Margin="0,12,0,0">
-                    <TextBlock x:Name="BeastConfigHint" Text="" FontSize="11"
-                               Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="完成" Click="BeastConfigClose_Click"
-                                Style="{StaticResource AppPrimaryButton}" Height="32" Width="100" />
-                    </StackPanel>
+                <StackPanel Grid.Row="3" Margin="0,12,0,0" HorizontalAlignment="Right">
+                    <Button Content="完成" Click="BeastConfigClose_Click"
+                            Style="{StaticResource AppPrimaryButton}" Height="32" Width="100" />
                 </StackPanel>
             </Grid>
         </Border>

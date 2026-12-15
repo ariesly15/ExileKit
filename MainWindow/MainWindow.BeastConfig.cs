@@ -40,7 +40,6 @@ namespace ExileKit
             // 未加载时也照常打开：弹窗里会显示空态引导（点菜单「加载游戏目录」）
             BeastConfigView.ClosePopups();
             ApplyView();
-            UpdateBeastConfigHint();
             BeastConfigOverlay.Visibility = Visibility.Visible;
             // 表格从 Collapsed 变可见：DataGrid 会按 0 宽度预算列宽并缓存，需强制重算
             BeastConfigView.RecomputeColumnWidths();
@@ -51,21 +50,6 @@ namespace ExileKit
         {
             BeastConfigView.ClosePopups();
             BeastConfigOverlay.Visibility = Visibility.Collapsed;
-        }
-
-        /// <summary>弹窗底部提示：开关关着时清单不生效，必须明确告诉用户。</summary>
-        void UpdateBeastConfigHint()
-        {
-            if (!_uiBeastShow)
-            {
-                BeastConfigView.SetHint("魔物显示开关当前是关闭的：清单暂不生效，客户端保持全部显示。"
-                                        + "打开开关后清单才会写回。");
-                return;
-            }
-            int hidden = _session == null ? 0 : _session.Rows.Count(r => !r.Shown);
-            BeastConfigView.SetHint(hidden > 0
-                ? $"当前清单隐藏 {hidden} 个魔物，其余全部显示。"
-                : "当前清单没有隐藏任何魔物（全部显示）。");
         }
     }
 }
