@@ -8,7 +8,15 @@ namespace ExileKit
     public static class Log
     {
         static readonly object _lock = new();
-        public static string Dir { get; } = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");
+
+        /// <summary>单文件上限：超过就归档成 .1，避免日志无限增长。</summary>
+        const long MaxFileBytes = 5L * 1024 * 1024;
+
+        static bool _dirReady;
+        static bool _fallbackWarned;
+
+        public static string Dir { get; private set; } =
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");
 
         public static void Info(string msg) => Write("INFO", msg);
         public static void Warn(string msg) => Write("WARN", msg);
@@ -25,13 +33,46 @@ namespace ExileKit
         {
             try
             {
-                Directory.CreateDirectory(Dir);
+                EnsureDir();
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {msg}";
+                var path = Path.Combine(Dir, $"{DateTime.Now:yyyy-MM-dd}.log");
                 lock (_lock)
-                    File.AppendAllText(Path.Combine(Dir, $"{DateTime.Now:yyyy-MM-dd}.log"),
-                        line + Environment.NewLine, Encoding.UTF8);
+                {
+                    Rotate(path);
+                    File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
+                }
             }
             catch { }
+        }
+
+        /// <summary>目录只建一次；exe 同级不可写（装到 Program Files）时降级到 %TEMP%，
+        /// 否则日志整份静默丢失、事后无从排查。</summary>
+        static void EnsureDir()
+        {
+            if (_dirReady) return;
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                _dirReady = true;
+                return;
+            }
+            catch { }
+
+            Dir = Path.Combine(Path.GetTempPath(), "ExileKit", "logs");
+            try { Directory.CreateDirectory(Dir); } catch { }
+            _dirReady = true;   // 先置位：下面这条 Warn 会再次进 Write，不能再触发一次降级
+            if (_fallbackWarned) return;
+            _fallbackWarned = true;
+            Write("WARN", "日志目录不可写，已降级到 " + Dir);
+        }
+
+        static void Rotate(string path)
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length < MaxFileBytes) return;
+            var archived = path + ".1";
+            if (File.Exists(archived)) File.Delete(archived);
+            File.Move(path, archived);
         }
     }
 }

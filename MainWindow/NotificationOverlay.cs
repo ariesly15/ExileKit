@@ -55,7 +55,7 @@ namespace ExileKit
                 Margin = new Thickness(0, 10, 0, 0),
                 MaxWidth = 380,
             });
-            // 与主软件结果弹窗一致的按钮：AppBlueSolidButton（蓝色实心 32x100），底部靠右
+            // 与主软件结果弹窗一致的按钮：AppPrimaryButton（主色实心 32x100），底部靠右
             var btn = new Button
             {
                 Content = "知道了",
@@ -68,10 +68,10 @@ namespace ExileKit
             // 不必再从主窗口借资源（缺资源时退回默认样式，不影响功能）。
             try
             {
-                if (Application.Current?.TryFindResource("AppBlueSolidButton") is Style s) btn.Style = s;
-                else Log.Warn("顶层提示卡片：未找到 AppBlueSolidButton 样式，使用默认按钮样式");
+                if (Application.Current?.TryFindResource("AppPrimaryButton") is Style s) btn.Style = s;
+                else Log.Warn("顶层提示卡片：未找到 AppPrimaryButton 样式，使用默认按钮样式");
             }
-            catch { Log.Warn("顶层提示卡片：读取 AppBlueSolidButton 样式失败，使用默认按钮样式"); }
+            catch { Log.Warn("顶层提示卡片：读取 AppPrimaryButton 样式失败，使用默认按钮样式"); }
             btn.Click += (s, e) => CloseTopNotice();
             stack.Children.Add(btn);
 

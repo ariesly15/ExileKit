@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,7 +25,7 @@ namespace ExileKit.Core
         public string ItemName = "";
         public string TypeLine = "";
 
-        /// <summary>是否计入中位数/平均数统计（只有混沌石、神圣石能按汇率折算）。</summary>
+        /// <summary>是否计入中位数/平均数统计（混沌石 / 神圣石 / 幻色石可按汇率折算）。</summary>
         public bool Counted => !double.IsNaN(Chaos);
     }
 
@@ -170,7 +171,7 @@ namespace ExileKit.Core
             {
                 "chaos" => amt + "c",
                 "divine" => amt + "D",
-                _ => amt + " " + CurrencyName(currency),
+                _ => amt + " " + CurrencyName(currency ?? ""),
             };
         }
 
@@ -207,7 +208,7 @@ namespace ExileKit.Core
         // ---------- 查询 ----------
         /// <summary>按中文魔物名查询第一页挂单价（每页 10 条）。</summary>
         public static async Task<CnPriceResult> QueryAsync(string league, string typeName, string poesessid,
-                                                          double divineRate, int pageSize = 10,
+                                                          double divineRate, double chromaRate = 0, int pageSize = 10,
                                                           CancellationToken ct = default)
         {
             var res = new CnPriceResult { League = league, TypeName = typeName };
@@ -243,7 +244,7 @@ namespace ExileKit.Core
             };
             AddCookie(search, poesessid);
 
-            string qid;
+            string? qid;
             List<string> ids;
             try
             {
@@ -292,7 +293,7 @@ namespace ExileKit.Core
                 res.Total = ReadTotal(doc.RootElement);
                 ids = doc.RootElement.TryGetProperty("result", out var arr)
                     ? arr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String)
-                          .Select(x => x.GetString()).Where(s => !string.IsNullOrEmpty(s))
+                          .Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s))
                           .Take(Math.Max(1, pageSize)).ToList()
                     : [];
             }
@@ -332,7 +333,7 @@ namespace ExileKit.Core
                 if (!doc.RootElement.TryGetProperty("result", out var arr)) return res;
                 foreach (var e in arr.EnumerateArray())
                 {
-                    var l = ParseListing(e, divineRate);
+                    var l = ParseListing(e, divineRate, chromaRate);
                     if (l != null) res.Listings.Add(l);
                 }
             }
@@ -347,7 +348,7 @@ namespace ExileKit.Core
             return res;
         }
 
-        static CnListing ParseListing(JsonElement e, double divineRate)
+        static CnListing? ParseListing(JsonElement e, double divineRate, double chromaRate)
         {
             if (e.ValueKind != JsonValueKind.Object) return null;
             if (!e.TryGetProperty("listing", out var listing) || listing.ValueKind != JsonValueKind.Object) return null;
@@ -381,6 +382,7 @@ namespace ExileKit.Core
             var c = (l.Currency ?? "").ToLowerInvariant();
             if (c == "chaos") l.Chaos = l.Amount;
             else if (c == "divine" && divineRate > 0) l.Chaos = l.Amount * divineRate;
+            else if ((c == "chrome" || c == "chromatic" || c == "chrom") && chromaRate > 0) l.Chaos = l.Amount * chromaRate;
             return l;
         }
 

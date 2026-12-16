@@ -8,7 +8,7 @@
          宿主用法：<controls:NoticeDrawer x:Name="NoticeDrawer" />
          打开：NoticeDrawer.IsOpen = true;  关闭：点遮罩 / × / Esc。 -->
     <Grid x:Name="Host">
-        <Rectangle x:Name="Mask" Fill="#40000000" />
+        <Rectangle x:Name="Mask" Fill="{DynamicResource ScrimBrush}" />
 
         <Grid>
             <Grid.RowDefinitions>
@@ -40,18 +40,18 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="通知" FontSize="13.5" FontWeight="SemiBold"
+                            <TextBlock Text="通知" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextMain}" VerticalAlignment="Center" />
 
                             <Border x:Name="HeaderBadge" Grid.Column="1" Height="17" CornerRadius="9" Padding="7,0"
                                     Margin="8,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                                     Visibility="Collapsed" Background="{DynamicResource AccentSoftBrush}">
-                                <TextBlock x:Name="HeaderBadgeText" FontSize="10.5" VerticalAlignment="Center"
+                                <TextBlock x:Name="HeaderBadgeText" FontSize="11" VerticalAlignment="Center"
                                            Foreground="{DynamicResource AccentBrush}" />
                             </Border>
 
                             <Button x:Name="BtnReadAll" Grid.Column="2" Content="全部已读" Style="{StaticResource TextButton}"
-                                    Height="24" Padding="8,0" FontSize="11.5" VerticalAlignment="Center"
+                                    Height="24" Padding="8,0" FontSize="12" VerticalAlignment="Center"
                                     Click="BtnReadAll_Click" />
 
                             <Button x:Name="BtnClose" Grid.Column="3" Style="{StaticResource IconButton}"
@@ -66,8 +66,8 @@
                     </Border>
 
                     <!-- 列表 -->
-                    <ScrollViewer Grid.Row="1" Template="{StaticResource NoBarScrollViewerTemplate}"
-                                  VerticalScrollBarVisibility="Hidden" Padding="16,2,16,2">
+                    <ScrollViewer Grid.Row="1" Template="{StaticResource OverlayScrollViewerTemplate}"
+                                  VerticalScrollBarVisibility="Auto" Padding="16,2,16,2">
                         <StackPanel>
                             <ItemsControl x:Name="List">
                                 <ItemsControl.ItemTemplate>
@@ -97,7 +97,7 @@
                                                             Margin="0,4,0,0" Foreground="{DynamicResource AccentBrush}" />
                                                 </StackPanel>
 
-                                                <TextBlock Grid.Column="2" Text="{Binding TimeText}" FontSize="10.5"
+                                                <TextBlock Grid.Column="2" Text="{Binding TimeText}" FontSize="11"
                                                            Margin="8,1,0,0" VerticalAlignment="Top"
                                                            Foreground="{DynamicResource MutedText}" />
                                             </Grid>
@@ -116,7 +116,7 @@
                     <Grid Grid.Row="2" Height="44" Margin="16,0">
                         <Button x:Name="BtnClear" Content="清空全部" Style="{StaticResource TextButton}"
                                 HorizontalAlignment="Left" VerticalAlignment="Center" Click="BtnClear_Click" />
-                        <TextBlock Text="Esc 关闭" FontSize="10.5" HorizontalAlignment="Right"
+                        <TextBlock Text="Esc 关闭" FontSize="11" HorizontalAlignment="Right"
                                    VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" />
                     </Grid>
                 </Grid>

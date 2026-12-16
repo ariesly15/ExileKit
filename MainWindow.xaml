@@ -20,18 +20,8 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <Button x:Name="MiLoad" Click="BtnLoad_Click" Style="{StaticResource AppBlueSolidButton}"
-                        Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <!-- 文件夹图标 -->
-                        <Path Width="13" Height="13" Stretch="Uniform" Stroke="White" StrokeThickness="1.5"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                              Data="M 1.5 4 A 1 1 0 0 1 2.5 3 H 5.6 L 7.1 5 H 11.5 A 1 1 0 0 1 12.5 6 V 10.5 A 1 1 0 0 1 11.5 11.5 H 2.5 A 1 1 0 0 1 1.5 10.5 Z" />
-                        <TextBlock Text="加载游戏目录" Margin="6,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
                 <Button x:Name="MiRestore" Click="BtnRestore_Click" Style="{StaticResource AppWhiteButton}"
-                        Height="30" Padding="12,0" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                        Height="30" Padding="12,0" FontSize="13" VerticalAlignment="Center"
                         ToolTip="用游戏目录 __POE_Tools_Backup 里的原版文件还原客户端（备份只保存本工具第一次写回前的状态）">
                     <StackPanel Orientation="Horizontal">
                         <!-- 回退箭头图标 -->
@@ -43,22 +33,23 @@
                 </Button>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <!-- 待应用计数是主 CTA 的状态说明，用主色加粗，不再用最低对比度的 MutedText -->
                 <TextBlock x:Name="ApplyCountText" Text="" VerticalAlignment="Center"
-                           Margin="0,0,8,0" FontSize="11.5" Foreground="{DynamicResource MutedText}"
+                           Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}"
                            ToolTipService.InitialShowDelay="200"
                            ToolTip="当前待写回客户端的改动数（与客户端实际状态比较）" />
                 <Button x:Name="BtnApplyTop" Click="BtnApplyTop_Click"
                         Style="{StaticResource AppPrimaryButton}" Height="30" Width="72"
-                        FontSize="12.5" IsEnabled="False" VerticalAlignment="Center"
+                        FontSize="13" IsEnabled="False" VerticalAlignment="Center"
                         ToolTip="把当前所有改动写回客户端（自动备份），写回前可预览差异" />
             </StackPanel>
         </Grid>
 
-        <Grid Margin="16,10,16,12"><!-- 四周留白：左右 16；底部 12（无状态文字时卡片到底边的距离） -->
+        <Grid Margin="16,10,16,12"><!-- 四周留白：左右 16；底部 12（卡片到底边的距离） -->
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- ============ 分段 Tab ============ -->
@@ -85,18 +76,35 @@
                 </Grid.RowDefinitions>
 
                 <ScrollViewer x:Name="GraphicsPage" Grid.RowSpan="2"
-                              VerticalScrollBarVisibility="Hidden"
+                              Template="{StaticResource OverlayScrollViewerTemplate}"
+                              VerticalScrollBarVisibility="Auto"
                               Visibility="Visible">
-                    <StackPanel IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}"
-                               >
+                    <!-- 底部留 44px：悬浮通知条（36 高 + 8 上边距）压在内容之上，最后一张卡片要能滚到它上方 -->
+                    <StackPanel x:Name="GraphicsCards" Margin="0,0,0,44"
+                                IsEnabled="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}">
+
+                        <!-- 未加载引导：整页禁用时给一句明确的下一步，而不是「看起来能点但没反应」 -->
+                        <TextBlock Text="尚未加载游戏目录。到「设置 → 客户端状态缓存」重新选择，或重启后在自动扫描列表中选择。"
+                                   FontSize="12" Foreground="{DynamicResource SecondaryText}"
+                                   TextWrapping="Wrap" LineHeight="18" Margin="2,0,2,10">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ToolbarEnabled, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
 
                         <!-- 小地图全开 -->
-                        <controls:BeamBorder x:Name="CardMinimap" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12">
+                        <controls:BeamBorder x:Name="CardMinimap" Style="{StaticResource FeatureCard}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="0" x:Name="MinimapColorRow" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -104,17 +112,14 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                            <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                            <Path Width="12" Height="12" Stretch="Uniform" Data="M 2 8 L 6 2 L 10 8 Z M 6 2 L 6 5.4"
-                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                        </Grid>
+                                        <ContentControl Style="{StaticResource CardIcon}">
+                                            <Path Style="{StaticResource CardIconPath}" Width="12" Height="12"
+                                                  Data="M 2 8 L 6 2 L 10 8 Z M 6 2 L 6 5.4" />
+                                        </ContentControl>
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="小地图全开" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextMain}" />
+                                            <TextBlock Text="小地图全开" Style="{StaticResource CardTitle}" />
                                             <TextBlock Text="移除战争迷雾并显示全图，迷雾颜色可自定义"
-                                                       FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                       Style="{StaticResource CardDesc}" />
                                         </StackPanel>
                                     </StackPanel>
                                     <CheckBox x:Name="TglMinimap" Grid.Column="1" VerticalAlignment="Center"
@@ -122,8 +127,10 @@
                                               Checked="TglMinimap_Changed" Unchecked="TglMinimap_Changed"
                                               ToolTip="开启后小地图整图可见（含未探索区域）" />
                                 </Grid>
-                                <!-- 迷雾颜色 -->
-                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                <!-- 迷雾颜色：整块包在可动画的宿主里（展开 / 收起带过渡），收起时 Height=0 + Collapsed -->
+                                <Border x:Name="MinimapColorRow" Grid.Row="1" Height="0" Visibility="Collapsed"
+                                        VerticalAlignment="Top" ClipToBounds="True">
+                                <Grid Margin="36,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -177,30 +184,26 @@
                                         </StackPanel>
                                     </RadioButton>
                                 </Grid>
+                                </Border>
                             </Grid>
                         </controls:BeamBorder>
 
                         <!-- 去雾（随小地图全开自动开启，可自由关闭） -->
-                        <controls:BeamBorder x:Name="CardFog" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardFog" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <Path Width="14" Height="14" Stretch="Uniform"
-                                              Data="M 1 4 Q 3.5 1.5 6 4 T 11 4 M 1 8 Q 3.5 5.5 6 8 T 11 8"
-                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4"
-                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 1 4 Q 3.5 1.5 6 4 T 11 4 M 1 8 Q 3.5 5.5 6 8 T 11 8" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="去雾" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="去雾" Style="{StaticResource CardTitle}" />
                                         <TextBlock x:Name="FogDescText" Text="移除迷雾/水面/景深，画面通透、帧数更高"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
                                 <CheckBox x:Name="TglFog" Grid.Column="1" VerticalAlignment="Center"
@@ -211,12 +214,11 @@
                         </controls:BeamBorder>
 
                         <!-- 视野距离 -->
-                        <controls:BeamBorder x:Name="CardViewDist" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardViewDist" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="0" x:Name="ViewDistRow" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -224,18 +226,14 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                            <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                            <Path Width="13" Height="13" Stretch="Uniform"
-                                                  Data="M 2 9 L 5 5 L 7 7 L 11 2"
-                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                        </Grid>
+                                        <ContentControl Style="{StaticResource CardIcon}">
+                                            <Path Style="{StaticResource CardIconPath}" Width="13" Height="13"
+                                                  Data="M 2 9 L 5 5 L 7 7 L 11 2" />
+                                        </ContentControl>
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="视野距离" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextMain}" />
+                                            <TextBlock Text="视野距离" Style="{StaticResource CardTitle}" />
                                             <TextBlock Text="开启后按档位拉远镜头（2–5 倍）"
-                                                       FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                       Style="{StaticResource CardDesc}" />
                                         </StackPanel>
                                     </StackPanel>
                                     <CheckBox x:Name="TglViewDist" Grid.Column="1" VerticalAlignment="Center"
@@ -243,7 +241,9 @@
                                               Checked="TglViewDist_Changed" Unchecked="TglViewDist_Changed"
                                               ToolTip="开启后按档位调整视野距离，关闭则保持客户端默认" />
                                 </Grid>
-                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                <Border x:Name="ViewDistRow" Grid.Row="1" Height="0" Visibility="Collapsed"
+                                        VerticalAlignment="Top" ClipToBounds="True">
+                                <Grid Margin="36,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -263,29 +263,26 @@
                                                  Style="{StaticResource ChipRadio}"
                                                  Checked="ChipViewDist_Checked" Tag="5" />
                                 </Grid>
+                                </Border>
                             </Grid>
                         </controls:BeamBorder>
 
                         <!-- 去除怪物尸体 -->
-                        <controls:BeamBorder x:Name="CardNoCorpse" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardNoCorpse" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <Path Width="14" Height="14" Stretch="Uniform"
-                                              Data="M 2 4 H 12 V 6 H 2 Z M 3 6 V 12 H 5 V 6 M 9 6 V 12 H 11 V 6"
-                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 2 4 H 12 V 6 H 2 Z M 3 6 V 12 H 5 V 6 M 9 6 V 12 H 11 V 6" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="去除怪物尸体" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="去除怪物尸体" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="尸体不再显示，复活时恢复（不影响召唤玩法）"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
                                 <CheckBox x:Name="TglNoCorpse" Grid.Column="1" VerticalAlignment="Center"
@@ -296,12 +293,11 @@
                         </controls:BeamBorder>
 
                         <!-- 粒子效果数量 -->
-                        <controls:BeamBorder x:Name="CardParticle" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardParticle" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" x:Name="ParticleRow" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -309,18 +305,14 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                            <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                            <Path Width="13" Height="13" Stretch="Uniform"
-                                                  Data="M 6 1 V 5 M 6 5 L 3 8 M 6 5 L 9 8 M 6 8 V 12 M 2 7 L 4 9 M 10 7 L 8 9"
-                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                        </Grid>
+                                        <ContentControl Style="{StaticResource CardIcon}">
+                                            <Path Style="{StaticResource CardIconPath}" Width="13" Height="13"
+                                                  Data="M 6 1 V 5 M 6 5 L 3 8 M 6 5 L 9 8 M 6 8 V 12 M 2 7 L 4 9 M 10 7 L 8 9" />
+                                        </ContentControl>
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="粒子效果数量" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextMain}" />
+                                            <TextBlock Text="粒子效果数量" Style="{StaticResource CardTitle}" />
                                             <TextBlock Text="按档位减少粒子数量，降低渲染压力"
-                                                       FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                       Style="{StaticResource CardDesc}" />
                                         </StackPanel>
                                     </StackPanel>
                                     <CheckBox x:Name="TglParticle" Grid.Column="1" VerticalAlignment="Center"
@@ -328,7 +320,9 @@
                                               Checked="TglParticle_Changed" Unchecked="TglParticle_Changed"
                                               ToolTip="开启后按档位减少粒子" />
                                 </Grid>
-                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                <Border x:Name="ParticleRow" Grid.Row="1" Height="0" Visibility="Collapsed"
+                                        VerticalAlignment="Top" ClipToBounds="True">
+                                <Grid Margin="36,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -344,16 +338,16 @@
                                                  Style="{StaticResource ChipRadio}"
                                                  Checked="ChipParticle_Checked" Tag="3" />
                                 </Grid>
+                                </Border>
                             </Grid>
                         </controls:BeamBorder>
 
                         <!-- 泥人补丁 -->
-                        <controls:BeamBorder x:Name="CardMud" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardMud" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" x:Name="MudRow" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0">
                                     <Grid.ColumnDefinitions>
@@ -361,17 +355,14 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                            <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                            <Path Width="14" Height="14" Stretch="Uniform"
-                                                  Data="M 2 3 H 12 V 11 H 2 Z M 4 5 H 10 M 4 7 H 10 M 4 9 H 8"
-                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
-                                        </Grid>
+                                        <ContentControl Style="{StaticResource CardIcon}">
+                                            <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                                  Data="M 2 3 H 12 V 11 H 2 Z M 4 5 H 10 M 4 7 H 10 M 4 9 H 8" />
+                                        </ContentControl>
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="泥人补丁" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextMain}" />
+                                            <TextBlock Text="泥人补丁" Style="{StaticResource CardTitle}" />
                                             <TextBlock Text="降低贴图与特效细节，提升帧数（逐级递进）"
-                                                       FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                       Style="{StaticResource CardDesc}" />
                                         </StackPanel>
                                     </StackPanel>
                                     <CheckBox x:Name="TglMud" Grid.Column="1" VerticalAlignment="Center"
@@ -379,7 +370,9 @@
                                               Checked="TglMud_Changed" Unchecked="TglMud_Changed"
                                               ToolTip="开启后按档位降低画质" />
                                 </Grid>
-                                <Grid Grid.Row="1" Margin="36,10,0,0">
+                                <Border x:Name="MudRow" Grid.Row="1" Height="0" Visibility="Collapsed"
+                                        VerticalAlignment="Top" ClipToBounds="True">
+                                <Grid Margin="36,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -395,12 +388,12 @@
                                                  Style="{StaticResource ChipRadio}"
                                                  Checked="ChipMud_Checked" Tag="3" />
                                 </Grid>
+                                </Border>
                             </Grid>
                         </controls:BeamBorder>
 
                         <!-- 魔物显示 -->
-                        <controls:BeamBorder x:Name="CardBeast" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardBeast" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -408,24 +401,20 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <Path Width="14" Height="14" Stretch="Uniform"
-                                              Data="M 2 12 V 6.5 L 7 2 L 12 6.5 V 12 Z M 5 12 V 8.5 H 9 V 12"
-                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round"
-                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 2 12 V 6.5 L 7 2 L 12 6.5 V 12 Z M 5 12 V 8.5 H 9 V 12" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="魔物显示" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="魔物显示" Style="{StaticResource CardTitle}" />
                                         <TextBlock x:Name="BeastCountText" Text="按清单隐藏指定魔物，保留要抓的"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0"
+                                                   Style="{StaticResource CardDesc}"
                                                    ToolTip="注意：取消勾选红魔物会把它变成黄魔物，其红魔物工艺将失效。需要正常做工艺的红魔物请保持勾选。" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="BtnBeastConfig" Grid.Column="1" Content="配置" Click="BtnBeastConfig_Click"
                                         Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
-                                        Margin="0,0,8,0" FontSize="11" />
+                                        Margin="0,0,8,0" FontSize="12" />
                                 <CheckBox x:Name="TglBeastShow" Grid.Column="2" VerticalAlignment="Center"
                                           Style="{StaticResource ToggleSwitch}"
                                           Checked="TglBeastShow_Changed" Unchecked="TglBeastShow_Changed"
@@ -434,8 +423,7 @@
                         </controls:BeamBorder>
 
                         <!-- 技能屏蔽 -->
-                        <controls:BeamBorder x:Name="CardSkillBlock" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardSkillBlock" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -443,22 +431,19 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <Path Width="13" Height="13" Stretch="Uniform"
-                                              Data="M 6 2 L 10 6 L 6 10 L 2 6 Z M 4 6 H 8"
-                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="13" Height="13"
+                                              Data="M 6 2 L 10 6 L 6 10 L 2 6 Z M 4 6 H 8" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="技能屏蔽" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="技能屏蔽" Style="{StaticResource CardTitle}" />
                                         <TextBlock x:Name="SkillCountText" Text="屏蔽指定技能的特效，保留 Boss 提示"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="BtnSkillConfig" Grid.Column="1" Content="配置" Click="BtnSkillConfig_Click"
                                         Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
-                                        Margin="0,0,8,0" FontSize="11" />
+                                        Margin="0,0,8,0" FontSize="12" />
                                 <CheckBox x:Name="TglSkillBlock" Grid.Column="2" VerticalAlignment="Center"
                                           Style="{StaticResource ToggleSwitch}"
                                           Checked="TglSkillBlock_Changed" Unchecked="TglSkillBlock_Changed"
@@ -467,8 +452,7 @@
                         </controls:BeamBorder>
 
                         <!-- 怪物灵体技能去除 -->
-                        <controls:BeamBorder x:Name="CardSpectre" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                             BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <controls:BeamBorder x:Name="CardSpectre" Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -476,22 +460,19 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <Path Width="14" Height="14" Stretch="Uniform"
-                                              Data="M 3 11 Q 3 5 7 5 Q 11 5 11 11 M 5 5 A 2 2 0 1 1 9 5"
-                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 3 11 Q 3 5 7 5 Q 11 5 11 11 M 5 5 A 2 2 0 1 1 9 5" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="怪物灵体技能去除" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="怪物灵体技能去除" Style="{StaticResource CardTitle}" />
                                         <TextBlock x:Name="SpectreCountText" Text="去除指定灵体的技能特效"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="BtnSpectreConfig" Grid.Column="1" Content="配置" Click="BtnSpectreConfig_Click"
                                         Style="{StaticResource AppWhiteButton}" Height="28" Width="62"
-                                        Margin="0,0,8,0" FontSize="11" />
+                                        Margin="0,0,8,0" FontSize="12" />
                                 <CheckBox x:Name="TglSpectreBlock" Grid.Column="2" VerticalAlignment="Center"
                                           Style="{StaticResource ToggleSwitch}"
                                           Checked="TglSpectreBlock_Changed" Unchecked="TglSpectreBlock_Changed"
@@ -499,35 +480,53 @@
                             </Grid>
                         </controls:BeamBorder>
 
+                        <!-- 更多：收起不常用卡片。收纳名单在 MainWindow.Overflow.cs 里配置。 -->
+                        <StackPanel x:Name="MoreHost" Margin="0,18,0,0">
+                            <Button x:Name="BtnMore" HorizontalAlignment="Left"
+                                    Style="{StaticResource TextButton}" Padding="8,0"
+                                    Foreground="{DynamicResource LinkDeepBrush}"
+                                    Click="BtnMore_Click" ToolTip="展开更多补丁">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path x:Name="MoreChevron" Width="8" Height="8" Stretch="Uniform"
+                                          Data="M 2.5 1 L 5.5 4 L 2.5 7"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MoreLabel" Text="更多" FontSize="12"
+                                               Margin="6,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <!-- 内联平铺：展开只增加下方内容；代码里锁住 ScrollViewer 偏移，页面不跳 -->
+                            <StackPanel x:Name="MoreCards" Visibility="Collapsed" />
+                        </StackPanel>
+
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ============ 设置页 ============ -->
                 <ScrollViewer x:Name="SettingsPage" Grid.RowSpan="2"
-                              VerticalScrollBarVisibility="Hidden"
+                              Template="{StaticResource OverlayScrollViewerTemplate}"
+                              VerticalScrollBarVisibility="Auto"
                               Visibility="Collapsed">
-                    <StackPanel>
+                    <!-- 底部留 44px：悬浮通知条（36 高 + 8 上边距）压在内容之上 -->
+                    <StackPanel Margin="0,0,0,44">
 
                         <!-- 外观主题 -->
-                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                BorderThickness="1" CornerRadius="10" Padding="14,12">
+                        <Border Style="{StaticResource FeatureCard}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <TextBlock Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                                   Foreground="{DynamicResource AccentBrush}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 8 2 A 6 6 0 1 0 8 14 A 6 6 0 1 0 8 2 Z M 8 2 V 14" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="外观主题" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="外观主题" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="选择后立即生效，下次启动自动沿用"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
 
@@ -551,8 +550,7 @@
                         </Border>
 
                         <!-- 客户端状态缓存 -->
-                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <Border Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <StackPanel>
                                 <!-- 标题行：图标 + 标题 + 右侧「重新检测」（放在标题行省一整行高度） -->
                                 <Grid>
@@ -561,20 +559,25 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                                   Foreground="{DynamicResource AccentBrush}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Grid>
-                                    <TextBlock Grid.Column="1" Text="客户端状态缓存" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextMain}" Margin="10,0,0,0"
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 2.5 5 C 2.5 3.6 5 2.5 8 2.5 C 11 2.5 13.5 3.6 13.5 5 C 13.5 6.4 11 7.5 8 7.5 C 5 7.5 2.5 6.4 2.5 5 Z M 2.5 5 V 11 C 2.5 12.4 5 13.5 8 13.5 C 11 13.5 13.5 12.4 13.5 11 V 5 M 2.5 8 C 2.5 9.4 5 10.5 8 10.5 C 11 10.5 13.5 9.4 13.5 8" />
+                                    </ContentControl>
+                                    <TextBlock Grid.Column="1" Text="客户端状态缓存" Style="{StaticResource CardTitle}" Margin="10,0,0,0"
                                                VerticalAlignment="Center" />
-                                    <Button Grid.Column="2" x:Name="BtnRescan" Content="重新检测客户端状态"
-                                            Click="BtnRescan_Click" Style="{StaticResource AppWhiteButton}"
-                                            Height="28" Padding="12,0" FontSize="12"
-                                            VerticalAlignment="Center" Margin="10,0,0,0"
-                                            ToolTip="重新解析客户端索引并检测补丁状态；游戏更新或其它工具改过客户端后用" />
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                                Margin="10,0,0,0">
+                                        <Button x:Name="BtnChooseDir" Content="重选游戏目录" Click="BtnChooseDir_Click"
+                                                Style="{StaticResource AppWhiteButton}"
+                                                Height="28" Padding="12,0" FontSize="12"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                                ToolTip="重新扫描本机客户端，或手动指定安装目录" />
+                                        <Button x:Name="BtnRescan" Content="重新检测客户端状态"
+                                                Click="BtnRescan_Click" Style="{StaticResource AppWhiteButton}"
+                                                Height="28" Padding="12,0" FontSize="12"
+                                                VerticalAlignment="Center"
+                                                ToolTip="重新解析客户端索引并检测补丁状态；游戏更新或其它工具改过客户端后用" />
+                                    </StackPanel>
                                 </Grid>
                                 <TextBlock Margin="36,8,0,0" FontSize="11" Foreground="{DynamicResource SecondaryText}"
                                            TextWrapping="Wrap" LineHeight="17"
@@ -583,22 +586,18 @@
                         </Border>
 
                         <!-- 国服登录凭证 -->
-                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <Border Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                                   Foreground="{DynamicResource AccentBrush}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="13" Height="13"
+                                              Data="M 4 7.5 H 12 V 13.5 H 4 Z M 5.5 7.5 V 5 A 2.5 2.5 0 0 1 10.5 5 V 7.5" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="国服 POESESSID" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="国服 POESESSID" Style="{StaticResource CardTitle}" />
                                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
                                             <TextBlock Text="查询国服市集价格所需凭证"
-                                                       FontSize="11" Foreground="{DynamicResource MutedText}" VerticalAlignment="Center" />
+                                                       FontSize="11" Foreground="{DynamicResource SecondaryText}" VerticalAlignment="Center" />
                                             <Ellipse x:Name="SessDot" Width="6" Height="6" Fill="{DynamicResource CtrlStroke}"
                                                      Margin="8,0,0,0" VerticalAlignment="Center" />
                                             <TextBlock x:Name="SessStateText" Text="未设置" FontSize="11"
@@ -659,28 +658,24 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <TextBlock x:Name="SessHelpText" Margin="36,8,0,0" FontSize="10.5" Visibility="Collapsed"
-                                           Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" LineHeight="16"
+                                <TextBlock x:Name="SessHelpText" Margin="36,8,0,0" FontSize="11" Visibility="Collapsed"
+                                           Foreground="{DynamicResource SecondaryText}" TextWrapping="Wrap" LineHeight="17"
                                            Text="获取方法：浏览器登录 poe.game.qq.com → 按 F12 → Application（应用）→ Cookies → poe.game.qq.com → 复制 POESESSID 的值。凭证用 Windows DPAPI 加密后保存到本机 config.ini，不会上传；会话过期后需重新获取。" />
                             </StackPanel>
                         </Border>
 
                         <!-- 查询参数 -->
-                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardStroke}"
-                                BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,10,0,0">
+                        <Border Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
-                                        <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
-                                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                                   Foreground="{DynamicResource AccentBrush}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Grid>
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 2.5 2.5 H 8 L 13.5 8 L 8 13.5 L 2.5 8 Z M 5.3 5.3 A 0.5 0.5 0 1 0 5.4 5.3" />
+                                    </ContentControl>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="价格查询" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMain}" />
+                                        <TextBlock Text="价格查询" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="魔物右键「查询价格（国服）」使用的联赛与汇率"
-                                                   FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Style="{StaticResource CardDesc}" />
                                     </StackPanel>
                                 </StackPanel>
 
@@ -697,30 +692,26 @@
                                               ToolTip="国服官方联赛（永久 / 当前赛季）" />
                                     <Button Grid.Column="2" Content="刷新" Click="BtnReloadLeagues_Click"
                                             Style="{StaticResource AppWhiteButton}"
-                                            Height="34" Width="62" Margin="8,0,0,0" FontSize="12"
+                                            Height="32" Width="62" Margin="8,0,0,0" FontSize="12"
                                             ToolTip="从官方市集重新获取联赛列表" />
                                 </Grid>
 
                                 <Grid Margin="36,8,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="汇率" FontSize="12" VerticalAlignment="Center"
                                                Foreground="{DynamicResource SecondaryText}" />
-                                    <TextBlock Grid.Column="1" Text="1 神圣石 =" FontSize="12" VerticalAlignment="Center"
-                                               Margin="10,0,0,0" Foreground="{DynamicResource SecondaryText}" />
-                                    <TextBox x:Name="RateBox" Grid.Column="2" Width="72" Margin="2,0,2,0"
-                                             LostFocus="RateBox_LostFocus"
-                                             ToolTip="1 神圣石折合多少混沌石（仅用于中位数/平均数折算）" />
-                                    <TextBlock Grid.Column="3" Text="混沌石" FontSize="12" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource SecondaryText}" />
+                                    <TextBlock x:Name="RateInfoText" Grid.Column="1" Margin="10,0,0,0"
+                                               FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SecondaryText}"
+                                               Text="1 神圣 = — 混沌=— 换色，1 换色 = — 混沌"
+                                               ToolTip="国服物价（poecurrency.top）：1 神圣石 / 1 幻色石折合多少混沌石；启动与切换联赛时自动查询" />
                                 </Grid>
 
-                                <TextBlock Margin="36,10,0,0" FontSize="10.5" Foreground="{DynamicResource MutedText}"
-                                           TextWrapping="Wrap" LineHeight="16"
+                                <TextBlock Margin="36,10,0,0" FontSize="11" Foreground="{DynamicResource SecondaryText}"
+                                           TextWrapping="Wrap" LineHeight="17"
                                            Text="官方市集每次只返回第一页 10 条挂单，中位数/平均数仅基于这一页样本；神圣石挂单会按上面的汇率折算成混沌石参与统计。" />
                             </StackPanel>
                         </Border>
@@ -728,22 +719,23 @@
                 </ScrollViewer>
             </Grid>
 
-            <!-- ============ 单行通知条（基础组件 Controls/NoticeBar） ============
-                 24px 一行：级别色点 → 文案 → 动作链接 → 未读徽标 → 右侧目录 chip → ×
-                 瞬时消息 4s 自动收起；warning/error 常驻并可点 × 标已读；点文案打开通知抽屉。
-                 组件自己判可见性：没有消息、也没有 chip 时整行 Collapsed，不占高度。 -->
+            <!-- ============ 悬浮通知条（基础组件 Controls/NoticeBar） ============
+                 浮在内容区底部（VerticalAlignment=Bottom + 卡片底 + 投影），不占布局行：
+                 消息一来一去不再挤压内容区、整页卡片不会跟着上下抖。
+                 两个页面的滚动内容底部各留了 44px 空白，最后一张卡片能滚到通知条上方。
+                 组件自己判可见性：没有消息、也没有 chip 时整条 Collapsed，不占位。 -->
             <!-- 右侧目录 chip 由宿主在代码里创建（跨 UserControl 名字域不能在 XAML 里起 x:Name），
                  见 MainWindow.Notices.cs 的 EnsureDirChip / SetDirChip。 -->
-            <controls:NoticeBar x:Name="NoticeBar" Grid.Row="2" Margin="0,8,0,0"
+            <controls:NoticeBar x:Name="NoticeBar" Grid.Row="1" VerticalAlignment="Bottom" Margin="0,8,0,0"
                                 OpenRequested="NoticeBar_OpenRequested" />
-            <!-- ============ 加载遮罩层：覆盖整个内容区（Tab / 页面 / 状态栏），加载未完成时拦截交互 ============ -->
-            <Grid x:Name="BusyPanel" Grid.Row="0" Grid.RowSpan="3" Background="#A6FFFFFF"
+            <!-- ============ 加载遮罩层：覆盖整个内容区（Tab / 页面 / 通知条），加载未完成时拦截交互 ============ -->
+            <Grid x:Name="BusyPanel" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource VeilBrush}"
                   Visibility="Collapsed">
                 <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <ProgressBar x:Name="BusyBar" Width="150" Height="5" IsIndeterminate="True" />
                     <TextBlock x:Name="BusyText" Text="加载中..." Margin="0,12,0,0"
                                HorizontalAlignment="Center" TextAlignment="Center"
-                               FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryText}" />
+                               FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryText}" />
                 </StackPanel>
             </Grid>
 
@@ -800,6 +792,11 @@
          底部滑出，占窗口高度 75%；内容绑 NoticeCenter.Items（success/warning/error 留档，info 只飘过）。
          ZIndex 30：浮在各类配置弹窗之上，低于启动风险确认（100）。 -->
     <controls:NoticeDrawer x:Name="NoticeDrawer" Panel.ZIndex="30" />
+
+    <!-- ============ 启动后的客户端目录选择（低于风险确认，风险确认收起后才显示） ============ -->
+    <Grid x:Name="ClientPickerOverlay" Panel.ZIndex="95" Visibility="Collapsed" Focusable="True">
+        <views:ClientPickerDialog x:Name="ClientPickerView" />
+    </Grid>
 
     <!-- ============ 启动风险确认遮罩（最高层：每次打开都需勾选并确认才进入） ============ -->
     <!-- ZIndex 100：高于所有遮罩，确保首屏必须先确认；内容在 Views/RiskConfirmDialog。 -->

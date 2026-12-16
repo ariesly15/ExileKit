@@ -7,11 +7,13 @@ using static ExileKit.Utils.HotkeyUtil;
 namespace ExileKit.Views
 {
     /// <summary>释放设置弹窗视图。
-    /// 表单状态与校验全部在 <see cref="ReleaseSettingsVm"/>，这里只处理视图层特有的三件事：
-    /// 遮罩点击、Esc、快捷键录入（后两者依赖键盘事件与 KeyInterop，无法放进视图模型）。</summary>
-    public partial class ReleaseSettingsView : UserControl
+    /// 表单状态与校验全部在 <see cref="ReleaseSettingsVm"/>，这里只处理视图层特有的一件事：
+    /// 快捷键录入（依赖键盘事件与 KeyInterop，无法放进视图模型）；
+    /// 遮罩点击与 Esc 由 <see cref="OverlayDialog"/> 接管。</summary>
+    public partial class ReleaseSettingsView : OverlayDialog
     {
-        public ReleaseSettingsView()
+        // 快捷键输入框会自己消费按键，Esc 必须在 Preview 阶段先拦下来
+        public ReleaseSettingsView() : base(escOnPreview: true)
         {
             InitializeComponent();
         }
@@ -19,16 +21,12 @@ namespace ExileKit.Views
         ReleaseSettingsVm Vm => DataContext as ReleaseSettingsVm;
 
         /// <summary>点遮罩空白处关闭；点弹窗本体不关。</summary>
-        void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource == Root) Vm?.CancelCommand.Execute(null);
-        }
+        protected override void OnScrimClicked() => Vm?.CancelCommand.Execute(null);
 
-        void Root_PreviewKeyDown(object sender, KeyEventArgs e)
+        protected override bool OnEscape()
         {
-            if (e.Key != Key.Escape) return;
-            e.Handled = true;
             Vm?.CancelCommand.Execute(null);
+            return true;
         }
 
         /// <summary>快捷键输入框：点进去直接按组合键录入（需含 Ctrl / Alt / Shift）。</summary>

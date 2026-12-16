@@ -27,24 +27,40 @@ namespace ExileKit.Views
 
             // 用途弹层：悬停名称 cell 300ms 后显示，移出 cell 延迟关闭
             _popCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-            _popCloseTimer.Tick += (s, e) =>
-            {
-                _popCloseTimer.Stop();
-                UsePopup.IsOpen = false;
-            };
+            _popCloseTimer.Tick += OnPopCloseTick;
             _popShowTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-            _popShowTimer.Tick += (s, e) =>
-            {
-                _popShowTimer.Stop();
-                if (BeastVm.ShowUse && _popCell?.DataContext is BeastVm vm && !string.IsNullOrEmpty(vm.UseText))
-                {
-                    UsePopupText.Text = vm.UseText;
-                    UsePopup.IsOpen = true;
-                }
-            };
+            _popShowTimer.Tick += OnPopShowTick;
 
             HookOverlayScroll();
             BeastGrid.ContextMenuOpening += BeastGrid_ContextMenuOpening;
+
+            // 行勾选变化（勾/取消勾/双击/表头批量）后刷新底部位置提示
+            BeastVm.ShownChanged += UpdateCountHint;
+            // 卸载（关窗）后计时器仍会到点回调已失效的弹层：停表并退订 Tick。
+            Unloaded += (s, e) =>
+            {
+                BeastVm.ShownChanged -= UpdateCountHint;
+                _popShowTimer.Stop();
+                _popCloseTimer.Stop();
+                _popShowTimer.Tick -= OnPopShowTick;
+                _popCloseTimer.Tick -= OnPopCloseTick;
+            };
+        }
+
+        void OnPopCloseTick(object sender, EventArgs e)
+        {
+            _popCloseTimer.Stop();
+            UsePopup.IsOpen = false;
+        }
+
+        void OnPopShowTick(object sender, EventArgs e)
+        {
+            _popShowTimer.Stop();
+            if (BeastVm.ShowUse && _popCell?.DataContext is BeastVm vm && !string.IsNullOrEmpty(vm.UseText))
+            {
+                UsePopupText.Text = vm.UseText;
+                UsePopup.IsOpen = true;
+            }
         }
 
         // ---------- 宿主回调（宿主在构造函数里订阅） ----------
@@ -77,7 +93,29 @@ namespace ExileKit.Views
 
         // ---------- 宿主调用的呈现接口 ----------
         /// <summary>替换表格数据源（null = 清空）。</summary>
-        public void SetItems(IEnumerable<BeastVm> items) => BeastGrid.ItemsSource = items;
+        public void SetItems(IEnumerable<BeastVm> items)
+        {
+            BeastGrid.ItemsSource = items;
+            UpdateCountHint();
+        }
+
+        /// <summary>底部位置提示：当前列表里勾选（= 显示）的数量 / 列表条数。</summary>
+        void UpdateCountHint()
+        {
+            if (CountHint == null) return;
+            if (BeastGrid?.ItemsSource is not IEnumerable<BeastVm> rows)
+            {
+                CountHint.Text = "";
+                return;
+            }
+            int total = 0, shown = 0;
+            foreach (var r in rows)
+            {
+                total++;
+                if (r.Shown) shown++;
+            }
+            CountHint.Text = total == 0 ? "" : $"已选 {shown} / 共 {total}";
+        }
 
         /// <summary>空态引导文案（null = 隐藏）。</summary>
         public void SetEmptyHint(string text)
@@ -161,10 +199,8 @@ namespace ExileKit.Views
         }
 
         // ---------- 内部状态 ----------
-        // 滚动条（已彻底隐藏）；列头反向平移实现视觉固定
+        // 表格自带的滚动条（模板内）彻底隐藏；右侧悬浮滚动条由这里双向接线
         ScrollViewer _scrollSv;
-
-        TranslateTransform _headerShift;
 
         DispatcherTimer _popCloseTimer;
 
@@ -180,35 +216,55 @@ namespace ExileKit.Views
 
         bool _filterPopupProgrammaticClose;   // 区分程序性关闭与「点外部」关闭，避免误吞下次点击
 
+        bool _syncingBar;   // 滚动条 ↔ ScrollViewer 互相同步时防回环
+
         DateTime _filterPopupClosedAt = DateTime.MinValue; // 抑制「点列头图标关闭时又被 Click 重开」
 
         void ApplyEmptyHintVisibility()
             => EmptyHint.Visibility = (_emptyHintSuppressed || _emptyHintText == null)
                 ? Visibility.Collapsed : Visibility.Visible;
 
-        // ---------- 滚动条彻底隐藏（滚动时也不显示），仅保留滚动时收起用途弹层的钩子 ----------
+        // ---------- 悬浮滚动条：与表格滚动区双向接线（滚动时收起浮层） ----------
         void HookOverlayScroll()
         {
             BeastGrid.Loaded += (s, e) =>
             {
                 _scrollSv = FindDescendant<ScrollViewer>(BeastGrid);
                 if (_scrollSv == null) return;
-                // 把滚动视图下所有滚动条永久隐藏（含模板内置的）
-                foreach (var sb in FindDescendants<ScrollBar>(_scrollSv))
-                    sb.Visibility = Visibility.Collapsed;
-                Log.Info("滚动条已彻底隐藏");
-                _headerShift = FindDescendant<DataGridColumnHeadersPresenter>(BeastGrid)?
-                               .RenderTransform as TranslateTransform;
                 _scrollSv.ScrollChanged += (a, b) =>
                 {
-                    if (_headerShift != null) _headerShift.Y = _scrollSv.VerticalOffset; // 列头视觉固定
-                    if (b.VerticalChange == 0 && b.HorizontalChange == 0) return;
-                    _popCell = null;
-                    _popShowTimer.Stop();
-                    UsePopup.IsOpen = false; // 滚动时收起用途弹层
-                    CloseNameFilter();       // 滚动时收起显示选项下拉
+                    if (b.VerticalChange != 0 || b.HorizontalChange != 0)
+                    {
+                        _popCell = null;
+                        _popShowTimer.Stop();
+                        UsePopup.IsOpen = false; // 滚动时收起用途弹层
+                        CloseNameFilter();       // 滚动时收起显示选项下拉
+                    }
+                    SyncOverlayBar();
                 };
+                GridScrollBar.ValueChanged += GridScrollBar_ValueChanged;
+                SyncOverlayBar();
             };
+        }
+
+        /// <summary>把滚动区的可滚范围 / 视口 / 当前偏移同步给悬浮滚动条。</summary>
+        void SyncOverlayBar()
+        {
+            if (_scrollSv == null || GridScrollBar == null) return;
+            double scrollable = _scrollSv.ScrollableHeight;
+            GridScrollBar.Visibility = scrollable > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            GridScrollBar.Maximum = scrollable;
+            GridScrollBar.ViewportSize = _scrollSv.ViewportHeight;
+            GridScrollBar.LargeChange = _scrollSv.ViewportHeight;
+            _syncingBar = true;
+            GridScrollBar.Value = _scrollSv.VerticalOffset;
+            _syncingBar = false;
+        }
+
+        void GridScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_syncingBar || _scrollSv == null) return;
+            _scrollSv.ScrollToVerticalOffset(e.NewValue);
         }
 
         static T FindDescendant<T>(DependencyObject root) where T : DependencyObject

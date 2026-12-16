@@ -27,9 +27,9 @@ namespace ExileKit
                 var ex = a.Exception;
                 // WPF DataGrid 偶发布局竞态：ComputeCellsPanelHorizontalOffset 在视觉树尚未接好时
                 // 调 TransformToAncestor 抛 InvalidOperationException，非致命、后续布局会自愈，静默掉不弹窗。
+                // 只认栈帧里的 DataGridCellsPanel（内部类名不随语言/版本变化）；
+                // 异常消息文本会随 .NET 版本和系统语言变，匹配它太脆。
                 if (ex is InvalidOperationException &&
-                    (ex.Message?.Contains("不是此 Visual 的上级") == true ||
-                     ex.Message?.Contains("not an ancestor of this Visual") == true) &&
                     ex.StackTrace?.Contains("DataGridCellsPanel") == true)
                 {
                     Log.Warn("忽略 DataGrid 布局竞态: " + ex.Message);

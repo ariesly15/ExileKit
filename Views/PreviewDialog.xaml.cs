@@ -1,13 +1,12 @@
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using ExileKit.ViewModels;
 
 namespace ExileKit.Views
 {
     /// <summary>应用预览弹窗视图。
-    /// 清单与按钮状态在 <see cref="PreviewVm"/>；这里只管 Esc 与打开时的焦点（纯视图行为）。</summary>
-    public partial class PreviewDialog : UserControl
+    /// 清单与按钮状态在 <see cref="PreviewVm"/>；Esc 与打开时的焦点由 <see cref="OverlayDialog"/> 接管，
+    /// 这里只给出各自的命令（纯视图行为）。</summary>
+    public partial class PreviewDialog : OverlayDialog
     {
         public PreviewDialog()
         {
@@ -16,17 +15,15 @@ namespace ExileKit.Views
 
         PreviewVm Vm => DataContext as PreviewVm;
 
-        void Root_KeyDown(object sender, KeyEventArgs e)
+        protected override bool OnEscape()
         {
-            if (e.Key != Key.Escape) return;
             Vm?.CancelCommand.Execute(null);
-            e.Handled = true;
+            return true;
         }
 
         /// <summary>打开时把键盘焦点收到遮罩上，让 Esc 能被这里接收。</summary>
-        void Root_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        protected override void OnShown()
         {
-            if (!Root.IsVisible) return;
             Root.Focus();
             Keyboard.Focus(Root);
         }

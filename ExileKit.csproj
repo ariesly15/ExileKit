@@ -36,6 +36,15 @@
 
   <!-- 解析核心（纯 C#，无 UI 依赖，位于 Core/ 由 SDK 自动编译） -->
 
+  <!-- 测试工程在本目录下，SDK 默认的 **/*.cs 兜底会把它的源文件一起编进主程序。
+       主工程不引用 xunit，编进去就是一片 CS0246。 -->
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <None Remove="tests\**" />
+    <Page Remove="tests\**" />
+    <ApplicationDefinition Remove="tests\**" />
+  </ItemGroup>
+
   <!-- 共享数据与配置 -->
   <ItemGroup>
     <Content Include="Assets\beasts.json" CopyToOutputDirectory="PreserveNewest" />

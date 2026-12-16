@@ -115,7 +115,8 @@ namespace ExileKit
         void UpdateBeastCountText()
         {
             if (BeastCountText == null) return;
-            int hidden = _session == null ? 0 : _session.Rows.Count(r => !r.Shown);
+            int hidden = _session == null ? 0
+                : _session.Rows.Count(r => r.BeastType == "red" && !r.Shown);   // 只有红兽行可写回
             BeastCountText.Text = hidden > 0
                 ? (_uiBeastShow
                     ? $"清单已隐藏 {hidden} 个魔物 · 其余全部显示"
@@ -133,25 +134,68 @@ namespace ExileKit
             UpdateBeastCountText();
         }
 
-        void UpdateParticleRow()
+        /// <summary>
+        /// 芯片区展开/收起：动画宿主 Border 的高度与透明度，不动 GridLength
+        /// （GridLength 没有可直接用的 AnimationTimeline，自定义 Timeline 风险更高）。
+        /// 目标态记在 Tag 里，重复调用不会打断正在跑的动画。
+        /// </summary>
+        void SetRowExpanded(Border row, bool expand)
         {
-            if (ParticleRow != null) ParticleRow.Height = _uiParticleLevel > 0 ? GridLength.Auto : new GridLength(0);
+            if (row == null) return;
+            if (row.Tag is bool want && want == expand) return;
+            if (!expand && row.Visibility != Visibility.Visible) { row.Tag = false; return; }
+            row.Tag = expand;
+
+            const int dur = 180;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            row.BeginAnimation(UIElement.OpacityProperty, null);
+
+            if (expand)
+            {
+                row.BeginAnimation(FrameworkElement.HeightProperty, null);
+                row.Visibility = Visibility.Visible;
+                row.Height = double.NaN;   // 先按内容量一次真实高度
+                row.UpdateLayout();
+                double to = row.ActualHeight;
+                row.Height = 0;
+                row.Opacity = 0;
+                var grow = new DoubleAnimation(0, to, TimeSpan.FromMilliseconds(dur)) { EasingFunction = ease };
+                grow.Completed += (s, e) =>
+                {
+                    row.BeginAnimation(FrameworkElement.HeightProperty, null);
+                    row.Height = double.NaN;
+                };
+                row.BeginAnimation(FrameworkElement.HeightProperty, grow);
+                row.BeginAnimation(UIElement.OpacityProperty,
+                    new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(dur)));
+            }
+            else
+            {
+                double from = row.ActualHeight;
+                row.BeginAnimation(FrameworkElement.HeightProperty, null);
+                row.Height = from;
+                var shrink = new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(dur)) { EasingFunction = ease };
+                shrink.Completed += (s, e) =>
+                {
+                    row.BeginAnimation(FrameworkElement.HeightProperty, null);
+                    row.BeginAnimation(UIElement.OpacityProperty, null);
+                    row.Height = 0;
+                    row.Opacity = 1;
+                    row.Visibility = Visibility.Collapsed;
+                };
+                row.BeginAnimation(FrameworkElement.HeightProperty, shrink);
+                row.BeginAnimation(UIElement.OpacityProperty,
+                    new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(dur)));
+            }
         }
 
-        void UpdateMudRow()
-        {
-            if (MudRow != null) MudRow.Height = _uiMudLevel > 0 ? GridLength.Auto : new GridLength(0);
-        }
+        void UpdateParticleRow() => SetRowExpanded(ParticleRow, _uiParticleLevel > 0);
 
-        void UpdateViewDistRow()
-        {
-            if (ViewDistRow != null) ViewDistRow.Height = _uiViewOn ? GridLength.Auto : new GridLength(0);
-        }
+        void UpdateMudRow() => SetRowExpanded(MudRow, _uiMudLevel > 0);
 
-        void UpdateMinimapColorRow()
-        {
-            if (MinimapColorRow != null) MinimapColorRow.Height = _uiMinimap ? GridLength.Auto : new GridLength(0);
-        }
+        void UpdateViewDistRow() => SetRowExpanded(ViewDistRow, _uiViewOn);
+
+        void UpdateMinimapColorRow() => SetRowExpanded(MinimapColorRow, _uiMinimap);
 
         void UpdateSkillCounts()
         {
@@ -245,7 +289,7 @@ namespace ExileKit
             _uiMinimapColor = Patches.ColorById(id).Id;
             _cfgMinimapColor = _uiMinimapColor;
             if (_updatingColor) return; // 回显阶段：仅更新状态，不保存/不算待应用
-            SaveConfig();
+            SaveConfigDeferred();
             if (_session != null) RefreshPendingUi();
         }
 
@@ -404,79 +448,91 @@ namespace ExileKit
         {
             try
             {
-                (_diskMinimap, _diskFog, _diskViewOn, _diskViewMult, _diskMinimapColor) = await Task.Run(() =>
+                // 后台线程只碰本地副本：_session 可能被 UI 线程换掉，_uiMinimapColor / _envFiles
+                // 可能被它改；往回写字段（_minimapNeedsRepair / _diskViewRaw）更糟——UI 线程
+                // 会在 ComputeCardPending 里读到半更新的状态。全部经返回值带回 UI 线程再赋值。
+                var session = _session;
+                string colorCfg = _uiMinimapColor;
+                var envFiles = _envFiles;
+                var (mm, fog, vOn, vMult, vRaw, colorId, needsRepair) = await Task.Run(() =>
                 {
-                    bool mm = false, fog = false, vOn = false;
-                    _minimapNeedsRepair = false;
-                    int vMult = 3;
-                    double vRaw = 3;
-                    string colorId = _uiMinimapColor;
-                    if (_session.PathsAvailable)
+                    bool mmLocal = false, fogLocal = false, vOnLocal = false;
+                    bool repair = false;
+                    int vMultLocal = 3;
+                    double vRawLocal = 3;
+                    string color = colorCfg;
+                    if (session.PathsAvailable)
                     {
                         var mini = Patches.Find(Patches.All(3), Patches.IdMinimap);
                         // 三个模式合成一次索引扫描（原来各扫一遍 300 万条记录）；
                         // 按 (bundle, offset) 分组返回，逐文件解压时同包连续，缓存命中更好。
-                        var scans = _session.FindFilesGroupedMulti(new[]
+                        var scans = session.FindFilesGroupedMulti(new[]
                         {
                             Patches.PatMinimapVis, Patches.PatMinimapBlend, Patches.PatCharacterOt,
                         });
                         foreach (var p in scans[0])
                         {
-                            var (text, _, _) = Patches.DecodeAuto(_session.ExtractFile(p));
-                            if (Patches.NeedsMinimapRepair(text)) _minimapNeedsRepair = true;
+                            var (text, _, _) = Patches.DecodeAuto(session.ExtractFile(p));
+                            if (Patches.NeedsMinimapRepair(text)) repair = true;
                             // 我们自己的标记；或原版黑色迷雾渲染已被移除（＝被任意工具改过）
                             if (Regex.IsMatch(text, mini.Marker) ||
                                 !Regex.IsMatch(text, @"res_color\s*=\s*float4\(\s*0\.0f\s*,\s*0\.0f\s*,\s*0\.0f"))
                             {
-                                mm = true;
+                                mmLocal = true;
                                 break;
                             }
                         }
                         // 当前迷雾颜色（无补丁标记时沿用配置值）
                         foreach (var p in scans[1])
                         {
-                            var (text, _, _) = Patches.DecodeAuto(_session.ExtractFile(p));
+                            var (text, _, _) = Patches.DecodeAuto(session.ExtractFile(p));
                             var c = Patches.DetectMinimapColor(text);
-                            if (c != null) { colorId = c; break; }
+                            if (c != null) { color = c; break; }
                         }
                         var ot = scans[2];
                         if (ot.Count > 0)
                         {
                             // character.ot 多为 UTF-16（无 BOM），必须按实际编码解码
-                            var (text, _, _) = Patches.DecodeAuto(_session.ExtractFile(ot[0]));
-                            vOn = Regex.IsMatch(text, @"CreateCameraZoomNode\(");
+                            var (text, _, _) = Patches.DecodeAuto(session.ExtractFile(ot[0]));
+                            vOnLocal = Regex.IsMatch(text, @"CreateCameraZoomNode\(");
                             var m = Regex.Match(text,
                                 @"CreateCameraZoomNode\(\s*[^,)]+\s*,\s*[^,)]+\s*,\s*([0-9.]+)f\s*\)");
                             if (m.Success && double.TryParse(m.Groups[1].Value,
                                     NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
                             {
-                                vRaw = d;
-                                vMult = (int)Math.Round(d);
+                                vRawLocal = d;
+                                vMultLocal = (int)Math.Round(d);
                             }
                         }
-                        if (_envFiles.Count > 0)
+                        if (envFiles.Count > 0)
                         {
                             // env 是 JSON（多为 UTF-16）：任一文件仍含雾效键 → 视为未去雾。
                             // 藏身处（hideouts）的雾效不影响实际游玩，且个别文件格式差异可能导致清理失败，
                             // 不作为「去雾未开启」的判定依据，避免开关反复回弹为关闭。
                             var fogLeft = new List<string>();
-                            foreach (var p in _envFiles)
+                            foreach (var p in envFiles)
                             {
                                 if (p.Replace('\\', '/').Contains("/hideouts/")) continue;
                                 string text;
-                                try { (text, _, _) = Patches.DecodeAuto(_session.ExtractFile(p, useCache: true)); }
+                                try { (text, _, _) = Patches.DecodeAuto(session.ExtractFile(p, useCache: true)); }
                                 catch { continue; }
                                 if (Patches.HasFogJsonKeys(text)) fogLeft.Add(p);
                             }
-                            fog = fogLeft.Count == 0 && _envFiles.Count > 0;
+                            fogLocal = fogLeft.Count == 0 && envFiles.Count > 0;
                             if (fogLeft.Count > 0)
                                 Log.Warn("去雾检测 · 仍有雾效的 env 文件 " + fogLeft.Count + " 个："
                                     + string.Join(", ", fogLeft.Take(3)) + (fogLeft.Count > 3 ? " …" : ""));
                         }
                     }
-                    _diskViewRaw = vRaw;
-                    return (mm, fog, vOn, vMult, colorId);
+                    return (mmLocal, fogLocal, vOnLocal, vMultLocal, vRawLocal, color, repair);
                 });
+                _diskMinimap = mm;
+                _diskFog = fog;
+                _diskViewOn = vOn;
+                _diskViewMult = vMult;
+                _diskViewRaw = vRaw;
+                _diskMinimapColor = colorId;
+                _minimapNeedsRepair = needsRepair;
                 Log.Info($"补丁状态检测 · 小地图={_diskMinimap}({_diskMinimapColor}) · 去雾={_diskFog} · 视距={(_diskViewOn ? "×" + _diskViewRaw.ToString("0.##") : "关")}");
             }
             catch (Exception ex)
@@ -556,19 +612,18 @@ namespace ExileKit
                               + (Beast ? 1 : 0) + (Skill ? 1 : 0) + (Spectre ? 1 : 0);
         }
 
-        /// <summary>一次算清每张卡片是否与目标态不一致；魔物变更行数单独回传供预览使用。</summary>
+        /// <summary>一次算清每张卡片是否与目标态不一致；魔物变更行数（会实际改写的字节数）单独回传。</summary>
         CardPendingState ComputeCardPending(out int beastChanged)
         {
             var s = new CardPendingState();
             beastChanged = 0;
             if (_session == null || _diskShown.Count == 0) return s;
 
-            foreach (var r in _session.Rows)
-                if (_diskShown.TryGetValue(r.Row, out var d) && d != r.Shown) beastChanged++;
-
-            // 魔物：开关打开 = 清单与客户端不一致才要写；开关关闭 = 客户端只要还有隐藏行就得还原。
-            // 判定完全基于客户端实际状态（_diskShown），不依赖 manifest 记录，避免误报/漏报。
-            s.Beast = _uiBeastShow ? beastChanged > 0 : _diskShown.Values.Any(v => !v);
+            // 魔物：与写回同一口径——只有红兽行可写，且只有字节真会变才算待应用。
+            // 开关打开 = 按勾选清单；开关关闭 = 把红兽行全部恢复显示。
+            // 直接数「会改动多少字节」，不依赖 _diskShown（快照路径下它可能被修正过）。
+            beastChanged = _session.CountBeastWrites(BeastToggleMap(!_uiBeastShow));
+            s.Beast = beastChanged > 0;
 
             if (_session.PathsAvailable)
             {
@@ -580,8 +635,11 @@ namespace ExileKit
             }
             // 性能补丁：与目标态不一致时各算 1 项（只读 manifest，不扫描客户端）。
             s.NoCorpse = _uiNoCorpse != _manNoCorpse;
-            s.Particle = _uiParticleLevel != _manParticleLevel;
-            s.Mud = _uiMudLevel != _manMudLevel;
+            bool legionChanged = _cfgLegionProtect != _manLegionProtect;
+            s.Particle = _uiParticleLevel != _manParticleLevel
+                         || (legionChanged && (_uiParticleLevel > 0 || _manParticleLevel > 0));
+            s.Mud = _uiMudLevel != _manMudLevel
+                    || (legionChanged && (_uiMudLevel > 0 || _manMudLevel > 0));
             // 开关关着时勾选清单不产生任何补丁：只有开关本身变化，或开关打开时清单/档位变化才算改动。
             s.Skill = _uiSkillBlock != _manSkillBlock
                       || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)));
@@ -611,12 +669,16 @@ namespace ExileKit
             => _uiNoCorpse != _manNoCorpse
             || _uiParticleLevel != _manParticleLevel
             || _uiMudLevel != _manMudLevel
+            // 五军保护是内部开关：只有粒子/泥人确实参与时才算待应用，避免空开关刷出假待办
+            || (_cfgLegionProtect != _manLegionProtect &&
+                (_uiParticleLevel > 0 || _uiMudLevel > 0 || _manParticleLevel > 0 || _manMudLevel > 0))
             || _uiSkillBlock != _manSkillBlock
             || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)))
             || _uiSpectre != _manSpectre
             || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres));
 
         bool _pendingRefreshQueued;
+        bool _shownDerivedQueued;
 
         /// <summary>合并高频勾选变化：一帧内多次改动只刷新一次（批量勾选时避免 480 次重算）。</summary>
         void QueuePendingRefresh()
@@ -627,6 +689,20 @@ namespace ExileKit
             {
                 _pendingRefreshQueued = false;
                 RefreshPendingUi();
+            }), DispatcherPriority.Background);
+        }
+
+        /// <summary>表头三态与魔物计数都要全量重建筛选列表（FilteredVm 内含 OrderBy + ToList）。
+        /// 表头全选 480 行时每行都会触发一次，同步跑就是 O(n²) 且全在 UI 线程，必须并帧。</summary>
+        void QueueShownDerivedRefresh()
+        {
+            if (_shownDerivedQueued) return;
+            _shownDerivedQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _shownDerivedQueued = false;
+                UpdateShowHeader();
+                UpdateBeastCountText();
             }), DispatcherPriority.Background);
         }
 
@@ -652,6 +728,7 @@ namespace ExileKit
             MarkCard(CardBeast, pending.Beast);
             MarkCard(CardSkillBlock, pending.Skill);
             MarkCard(CardSpectre, pending.Spectre);
+            UpdateMoreLabel(pending);
         }
     }
 }

@@ -32,9 +32,14 @@ namespace ExileKit.Controls
             _timer.Interval = TimeSpan.FromSeconds(4);
             _timer.Tick += OnTick;
 
-            NoticeCenter.Posted += OnPosted;
-            NoticeCenter.Changed += OnCenterChanged;
-            Loaded += (_, __) => Refresh();
+            // 订阅必须跟着 Loaded/Unloaded 走：控件切标签页被卸载再加载后，
+            // 只在构造函数里订阅会让通知条从此再也收不到通知。
+            Loaded += (_, __) =>
+            {
+                NoticeCenter.Posted += OnPosted;
+                NoticeCenter.Changed += OnCenterChanged;
+                Refresh();
+            };
             Unloaded += (_, __) =>
             {
                 _timer.Stop();

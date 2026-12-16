@@ -201,7 +201,7 @@ namespace ExileKit
             {
                 Log.Info($"查询国服价格 · {name} · league={_cfgCnLeague}");
                 var sw = Stopwatch.StartNew();
-                var res = await CnTrade.QueryAsync(_cfgCnLeague, name, _cnSess, _cfgDivineRate);
+                var res = await CnTrade.QueryAsync(_cfgCnLeague, name, _cnSess, _cfgDivineRate, _cfgChromaRate);
                 sw.Stop();
 
                 if (!res.Ok)
@@ -231,18 +231,23 @@ namespace ExileKit
                     ? $"{res.Counted} / 10000+"
                     : $"{res.Counted} / {res.Total}";
 
-                var rows = res.Listings.Select(l => new CnPriceRowVm
+                var rows = res.Listings.Select(l =>
                 {
-                    Price = CnTrade.FormatPrice(l.Amount, l.Currency),
-                    ChaosText = l.Counted ? "≈ " + FormatChaosCell(l.Chaos) : "未折算",
-                    Seller = l.Seller,
-                    Time = RelTime(l.Indexed),
+                    string price = CnTrade.FormatPrice(l.Amount, l.Currency);
+                    if (l.Counted && !string.Equals(l.Currency, "chaos", StringComparison.OrdinalIgnoreCase))
+                        price += $"（≈ {FormatChaosCell(l.Chaos)}）";
+                    return new CnPriceRowVm
+                    {
+                        Price = price,
+                        Seller = l.Seller,
+                        Time = RelTime(l.Indexed),
+                    };
                 }).ToList();
 
                 int other = res.Listings.Count - res.Counted;
                 _priceDialogVm.ShowResult(median, average, sample, rows,
                     $"官方市集第一页 {res.Listings.Count} 条 · 1D = {_cfgDivineRate:0.#}C"
-                    + (other > 0 ? $" · {other} 条非混沌/神圣未计入统计" : "")
+                    + (other > 0 ? $" · {other} 条非混沌/神圣/幻色未计入统计" : "")
                     + $" · {DateTime.Now:HH:mm:ss}");
                 Log.Info($"价格查询完成 · {name} · {res.Listings.Count} 条 · 中位 {res.Median:0.#}c · 均值 {res.Average:0.#}c · {sw.ElapsedMilliseconds}ms");
             }

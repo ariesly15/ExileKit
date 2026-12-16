@@ -302,7 +302,10 @@ namespace ExileKit.Core
                     node.ValueKind != JsonValueKind.Object) return null;
                 var s = node.Deserialize<StartupSnapshot>(JsonOpts);
                 if (s == null || s.Version < StartupSnapshot.CurrentVersion) return null;
-                if (!string.Equals(s.GameDir ?? "", gameDir ?? "", StringComparison.OrdinalIgnoreCase)) return null;
+                // 目录比较必须归一化：config.ini 存的是正斜杠路径，扫描器/文件夹选择器给的是反斜杠，
+                // 直接比字符串会让快照永远失配、每次启动都退回 5 秒完整解析。
+                if (!string.Equals(Utils.TextFormat.NormalizeDir(s.GameDir), Utils.TextFormat.NormalizeDir(gameDir),
+                        StringComparison.OrdinalIgnoreCase)) return null;
                 if (s.Rows == null || s.Rows.Count == 0) return null;
                 if (string.IsNullOrEmpty(s.BestiaryPath) || string.IsNullOrEmpty(s.BestiaryBytesBase64)) return null;
                 if (s.BestiaryRowSize <= 0 || s.BestiaryToggleOffset < 0) return null;

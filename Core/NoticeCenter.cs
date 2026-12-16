@@ -157,7 +157,9 @@ namespace ExileKit.Core
                 case NoticeLevel.Success: c = dark ? Rgb(0x3D, 0xD6, 0x8C) : Rgb(0x16, 0xA3, 0x4A); break;
                 case NoticeLevel.Warning: c = dark ? Rgb(0xE9, 0xA2, 0x3B) : Rgb(0xD9, 0x7A, 0x1F); break;
                 case NoticeLevel.Error: c = dark ? Rgb(0xF8, 0x71, 0x71) : Rgb(0xC6, 0x28, 0x28); break;
-                default: c = dark ? Rgb(0x7A, 0xA7, 0xF8) : Rgb(0x25, 0x63, 0xEB); break;
+                // 流放主题下信息色跟着主色走暖铜，别在煤黑底上留一点冷蓝
+                default: c = Utils.ThemePalette.IsExile ? Rgb(0xE8, 0xA4, 0x5C)
+                                                        : dark ? Rgb(0x7A, 0xA7, 0xF8) : Rgb(0x25, 0x63, 0xEB); break;
             }
             var b = new SolidColorBrush(c);
             b.Freeze();

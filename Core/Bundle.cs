@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -21,12 +22,18 @@ namespace ExileKit.Core
         public int ChunkSize;
         public int[] ChunkSizes = Array.Empty<int>();
         public int[] ChunkOffsets = Array.Empty<int>();
-        readonly byte[] _raw;    // 压缩数据（内存模式）；映射模式下为 null
+        readonly byte[]? _raw;   // 压缩数据（内存模式）；映射模式下为 null
         readonly Oodle _oodle;
-        MemoryMappedFile _mmf;   // 映射模式：只读，不把整包读进托管堆
-        MemoryMappedViewAccessor _view;
+        MemoryMappedFile? _mmf;   // 映射模式：只读，不把整包读进托管堆
+        MemoryMappedViewAccessor? _view;
 
         const int ChunkSizeDefault = 256 * 1024;
+
+        /// <summary>chunk 数硬上限。损坏的 header 里 CompressedSize 可能是负数或 0，
+        /// 上面那条「60+count*4+comp > 数据长度」的完整性检查就拦不住上亿的 ChunkCount，
+        /// 随后两次 new int[ChunkCount] 在最大 570MB 的包上会一次分配约 1.1GB。
+        /// 真实客户端最大包 570MB / 256KB ≈ 2227 个 chunk，100 万远超任何合理值。</summary>
+        const int MaxChunkCount = 1_000_000;
 
         public BundleFile(byte[] data, Oodle oodle)
         {
@@ -42,6 +49,8 @@ namespace ExileKit.Core
             ChunkSize = BitConverter.ToInt32(data, 40);
             if (ChunkCount < 0 || ChunkSize <= 0)
                 throw new IOException($"bundle 头异常 chunkCount={ChunkCount}");
+            if (ChunkCount > MaxChunkCount)
+                throw new IOException($"bundle chunk 数超限 chunkCount={ChunkCount}");
             if (60L + ChunkCount * 4L + CompressedSize > data.Length)
                 throw new IOException("bundle 数据不完整");
             ChunkSizes = new int[ChunkCount];
@@ -65,8 +74,8 @@ namespace ExileKit.Core
         {
             var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            MemoryMappedFile mmf = null;
-            MemoryMappedViewAccessor view = null;
+            MemoryMappedFile? mmf = null;
+            MemoryMappedViewAccessor? view = null;
             try
             {
                 long len = fs.Length;
@@ -86,6 +95,8 @@ namespace ExileKit.Core
                 int chunkSize = BitConverter.ToInt32(head, 40);
                 if (chunkCount < 0 || chunkSize <= 0)
                     throw new IOException($"bundle 头异常 chunkCount={chunkCount}");
+                if (chunkCount > MaxChunkCount)
+                    throw new IOException($"bundle chunk 数超限 chunkCount={chunkCount}");
                 if (60L + chunkCount * 4L + comp > len)
                     throw new IOException("bundle 数据不完整");
 
@@ -161,9 +172,10 @@ namespace ExileKit.Core
                 else
                 {
                     // 映射模式：越界要抛 IOException（上层回退整包读取），不能抛 ArgumentOutOfRange
-                    if (off < 0 || size < 0 || (long)off + size > _view.Capacity)
+                    var view = _view ?? throw new InvalidOperationException("映射模式的 BundleFile 缺少视图句柄");
+                    if (off < 0 || size < 0 || (long)off + size > view.Capacity)
                         throw new IOException("bundle chunk 越界");
-                    _view.ReadArray<byte>(off, src, 0, size);
+                    view.ReadArray<byte>(off, src, 0, size);
                 }
                 if (Compressor == 0) { keepSrc = true; return (src, size); }   // 裸数据块：原样返回
                 var dst = ArrayPool<byte>.Shared.Rent(unc);
@@ -216,7 +228,7 @@ namespace ExileKit.Core
                 int len = Math.Min(chunkSize, uncompressed.Length - i * chunkSize);
                 var piece = new byte[len];
                 Buffer.BlockCopy(uncompressed, i * chunkSize, piece, 0, len);
-                byte[] reused = null;
+                byte[]? reused = null;
                 if (i < ChunkCount)
                 {
                     int oldUncStart = i * ChunkSize;
@@ -380,7 +392,7 @@ namespace ExileKit.Core
             int compId = BitConverter.ToInt32(data, 12);
             int cc = BitConverter.ToInt32(data, 36);
             int cs = BitConverter.ToInt32(data, 40);
-            if (cc < 0 || cc > 1_000_000) return false;
+            if (cc < 0 || cc > MaxChunkCount) return false;
             if (headSize != 48 + cc * 4) return false;
             if (cs <= 0 || cs > 64 * 1024 * 1024) return false;
             if (compId < 0 || compId > 16) return false;
@@ -392,10 +404,10 @@ namespace ExileKit.Core
 
     public sealed class IndexBundle
     {
-        public string Path;               // index 内记录的路径
+        public string Path = "";          // index 内记录的路径
         public int UncompressedSize;
         public int Idx;
-        public string FilePath;           // 磁盘上实际文件
+        public string? FilePath;          // 磁盘上实际文件（未定位到时为 null）
     }
 
     public sealed class IndexFileRecord
@@ -424,11 +436,11 @@ namespace ExileKit.Core
         public string Name;
         public string Pattern;
         /// <summary>小写 UTF-8 字面前缀；null 表示不做预筛。</summary>
-        public byte[] Prefix;
+        public byte[]? Prefix;
         /// <summary>模式是否锚定字符串开头（^ 或 \A）：决定预筛用 StartsWith 还是 IndexOf。</summary>
         public bool Anchored;
         /// <summary>锚定模式下前缀首字节集合（SearchValues）：比整段 StartsWith 更早排除不相关路径。</summary>
-        public System.Buffers.SearchValues<byte> FirstBytes;
+        public System.Buffers.SearchValues<byte>? FirstBytes;
         /// <summary>只要命中任意一条就够（用于「路径是否存在」核对），全部命中后提前结束扫描。</summary>
         public bool AnyOnly;
         public readonly List<IndexFileRecord> Matches = new();
@@ -445,7 +457,7 @@ namespace ExileKit.Core
             // 顶层交替（^foo|bar ＝ (^foo)|(bar)）时，字面前缀只对第一支成立，
             // 拿它预筛会漏掉其它分支的命中 → 直接放弃预筛，保证结果与纯正则一致。
             if (HasTopLevelAlternation(pattern)) return;
-            string prefix = LiteralPrefix(pattern, start);
+            string? prefix = LiteralPrefix(pattern, start);
             if (prefix != null && prefix.Length >= 3)
             {
                 Prefix = Encoding.UTF8.GetBytes(prefix);
@@ -472,7 +484,7 @@ namespace ExileKit.Core
         /// <summary>取正则从 start 起的字面前缀（遇到元字符即停），用于字节级预筛；无前缀返回 null。
         /// 只把「反斜杠 + 标点」当字面量（Regex.Escape 就是这么转义的），
         /// 「反斜杠 + 字母/数字」（\d \w \1 等字符类或反向引用）一律停止，保证前缀一定是匹配串的前缀。</summary>
-        public static string LiteralPrefix(string pattern, int start = 0)
+        public static string? LiteralPrefix(string pattern, int start = 0)
         {
             if (string.IsNullOrEmpty(pattern) || start >= pattern.Length) return null;
             var sb = new StringBuilder();
@@ -513,6 +525,9 @@ namespace ExileKit.Core
         byte[] _pathPool = new byte[1 << 20];
         int _pathPoolLen;
 
+        /// <summary>路径池预分配用的「平均每条路径字节数」估算（实测平均约 63 字节，留 14% 余量）。</summary>
+        const int AvgPathBytesEstimate = 72;
+
         /// <summary>解压后的索引原始数据（写回时原地改文件表/包表后重压缩）。</summary>
         public byte[] RawIndexData => _rawIndex;
 
@@ -521,7 +536,7 @@ namespace ExileKit.Core
 
         /// <summary>light=true 用于「只读少量文件」的场景（例如从原版备份解纯净内容），
         /// 省掉路径段解压和成千上万个 bundle 的文件定位；Files 哈希表仍完整构建。</summary>
-        public BundleIndex(byte[] data, string gameDir, Oodle oodle, bool light = false)
+        public BundleIndex(byte[] data, string gameDir, Oodle? oodle, bool light = false)
         {
             // _.index.bin 本身通常是 bundle 容器：先解压得到索引数据
             if (oodle != null && BundleFile.LooksLikeBundle(data))
@@ -562,8 +577,8 @@ namespace ExileKit.Core
             {
                 // 一次性预分配路径池，避免从 1MB 翻倍扩容到 200MB 时产生 8 个中间大数组
                 // （累计约 255MB LOH 垃圾，压缩后碎片仍占 WS，实测反而比改造前高 256MB）。
-                // 平均路径约 63 字节，72/条留 14% 余量；不够时 AppendPath 按刚需再扩一次。
-                long poolCap = (long)nFiles * 72;
+                // 不够时 AppendPath 按刚需再扩一次。
+                long poolCap = (long)nFiles * AvgPathBytesEstimate;
                 if (poolCap < 1 << 20) poolCap = 1 << 20;
                 if (poolCap > int.MaxValue) poolCap = int.MaxValue;
                 _pathPool = new byte[(int)poolCap];
@@ -579,14 +594,14 @@ namespace ExileKit.Core
         /// 「引用第 index-1 个前缀 + 拼接 null 结尾文件名」，Base=false 时把
         /// 拼接结果按 NameHash 查文件表赋路径。
         /// </summary>
-        void TryParsePaths(byte[] data, int dirTablePos, int blobPos, int nFiles, Oodle oodle)
+        void TryParsePaths(byte[] data, int dirTablePos, int blobPos, int nFiles, Oodle? oodle)
         {
             try
             {
                 if (blobPos >= data.Length - 60 || DirCount <= 0) return;
                 var rest = new byte[data.Length - blobPos];
                 Buffer.BlockCopy(data, blobPos, rest, 0, rest.Length);
-                byte[] blob = BundleFile.LooksLikeBundle(rest) ? new BundleFile(rest, oodle).ReadAll() : rest;
+                byte[] blob = oodle != null && BundleFile.LooksLikeBundle(rest) ? new BundleFile(rest, oodle).ReadAll() : rest;
                 if (blob == null || blob.Length < nFiles) return;
 
                 int assigned = 0;
@@ -610,9 +625,11 @@ namespace ExileKit.Core
                             if (isBase) temp.Clear();
                             continue;
                         }
-                        int nul = Array.IndexOf(blob, (byte)0, ptr);
+                        // 只在本条记录的 [ptr, end) 内找 NUL：原来越界搜到整块 blob，
+                        // 记录被截断时会读到下一条记录的数据并拼出错误路径（正常记录内必有 NUL）。
+                        int nul = blob.AsSpan(ptr, end - ptr).IndexOf((byte)0);
                         if (nul < 0) break;
-                        int slen = nul - ptr;
+                        int slen = nul;
                         index -= 1;
                         if (index < temp.Count)
                         {
@@ -635,7 +652,7 @@ namespace ExileKit.Core
                             else if (Files.TryGetValue(NameHash.Compute(blob, ptr, slen), out var f2) && f2.PathOff < 0)
                             { AppendPath(f2, blob, ptr, slen); assigned++; }
                         }
-                        ptr = nul + 1;
+                        ptr += nul + 1;
                     }
                 }
 
@@ -667,8 +684,8 @@ namespace ExileKit.Core
             _pathPoolLen += len;
         }
 
-        /// <summary>按需把池中路径解码为 string（正则匹配之外的场景才调用）。</summary>
-        public string GetPath(IndexFileRecord rec)
+        /// <summary>按需把池中路径解码为 string（正则匹配之外的场景才调用）。无路径时返回 null。</summary>
+        public string? GetPath(IndexFileRecord rec)
             => rec.PathOff < 0 ? null : Encoding.UTF8.GetString(_pathPool, rec.PathOff, rec.PathLen);
 
         /// <summary>把池中路径解码到调用方提供的 char 缓冲，返回长度（零分配）。</summary>
@@ -695,7 +712,8 @@ namespace ExileKit.Core
             var q = new PathQuery("find", pathPattern);
             ScanPaths(new[] { q });
             outp.Capacity = q.Matches.Count;
-            foreach (var rec in q.Matches) outp.Add(GetPath(rec));
+            // ScanPaths 只收 PathOff >= 0 的记录，命中项必有路径；null 合并只为满足可空标注
+            foreach (var rec in q.Matches) outp.Add(GetPath(rec) ?? "");
             return outp;
         }
 
@@ -753,7 +771,10 @@ namespace ExileKit.Core
                         if (query.Anchored)
                         {
                             if (span.Length < query.Prefix.Length) continue;
-                            if (!query.FirstBytes.Contains(span[0])) continue;
+                            // 锚定模式下 FirstBytes 一定非空；判空只为满足可空标注，漏判时退化为整段 StartsWith，
+                            // 结果与带首字节预筛完全一致
+                            var firstBytes = query.FirstBytes;
+                            if (firstBytes != null && !firstBytes.Contains(span[0])) continue;
                             if (!span.StartsWith(query.Prefix)) continue;
                         }
                         else if (span.IndexOf(query.Prefix) < 0) continue;
@@ -780,7 +801,8 @@ namespace ExileKit.Core
                 return c != 0 ? c : a.Offset.CompareTo(b.Offset);
             });
             var outp = new List<string>(matches.Count);
-            foreach (var rec in matches) outp.Add(GetPath(rec));
+            // 入参来自 ScanPaths 的命中集，必有路径；null 合并只为满足可空标注
+            foreach (var rec in matches) outp.Add(GetPath(rec) ?? "");
             return outp;
         }
 
@@ -816,6 +838,56 @@ namespace ExileKit.Core
             foreach (var b in Bundles) ResolveBundleFile(b.Idx);
         }
 
+        // 大小写不敏感按文件名兜底时，每个 root 只枚举一次并缓存：
+        // 未命中的 bundle 可能有成千上万个，原来每个都要把 root 全量 Directory.GetFiles 一遍。
+        readonly Dictionary<string, string[]> _rootFileCache = new(StringComparer.OrdinalIgnoreCase);
+        readonly object _rootFileCacheLock = new();
+
+        string[] GetRootFilesCached(string root)
+        {
+            lock (_rootFileCacheLock)
+            {
+                if (_rootFileCache.TryGetValue(root, out var cached)) return cached;
+                string[] files;
+                try { files = Directory.GetFiles(root); }
+                catch (IOException) { files = Array.Empty<string>(); }
+                _rootFileCache[root] = files;
+                return files;
+            }
+        }
+
+        static string NormalizeDir(string dir)
+        {
+            string full = System.IO.Path.GetFullPath(dir);
+            string root = System.IO.Path.GetPathRoot(full) ?? "";
+            // GetFullPath 会保留输入的尾部分隔符，统一去掉（盘符/UNC 根除外），便于做前缀比较
+            while (full.Length > root.Length &&
+                   (full[^1] == System.IO.Path.DirectorySeparatorChar ||
+                    full[^1] == System.IO.Path.AltDirectorySeparatorChar))
+                full = full[..^1];
+            return full;
+        }
+
+        /// <summary>候选路径是否落在游戏目录之内。b.Path 只做了 TrimStart('/')，
+        /// 其中的 ".." 会让 Path.Combine(root, v) 逃出游戏目录——而解析出的 FilePath
+        /// 会被当作备份与写入目标，程序还是以管理员权限运行的。</summary>
+        static bool IsUnderGameDir(string gameDirFull, string candidate)
+        {
+            string full;
+            try { full = System.IO.Path.GetFullPath(candidate); }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is IOException)
+            { return false; }
+            if (!full.StartsWith(gameDirFull, StringComparison.OrdinalIgnoreCase)) return false;
+            if (full.Length == gameDirFull.Length) return true;
+            // 游戏目录本身就是盘符/UNC 根（NormalizeDir 保留了它的尾分隔符）时，前缀已带边界
+            char last = gameDirFull[^1];
+            if (last == System.IO.Path.DirectorySeparatorChar || last == System.IO.Path.AltDirectorySeparatorChar)
+                return true;
+            // 分隔符边界：C:\game2 不能算在 C:\game 内
+            char sep = full[gameDirFull.Length];
+            return sep == System.IO.Path.DirectorySeparatorChar || sep == System.IO.Path.AltDirectorySeparatorChar;
+        }
+
         /// <summary>解析单个 bundle 的本地文件路径。轻量索引只在 Extract 命中该 bundle 时调用，
         /// 避免为成千上万个并不存在的 bundle 反复做文件定位。</summary>
         void ResolveBundleFile(int bundleId)
@@ -825,10 +897,12 @@ namespace ExileKit.Core
             if (b.FilePath != null) return;
 
             var roots = new List<string>();
+            string? gameRoot = null;
             if (!string.IsNullOrEmpty(_resolveGameDir))
             {
                 roots.Add(System.IO.Path.Combine(_resolveGameDir, "Bundles2"));
                 roots.Add(_resolveGameDir);
+                try { gameRoot = NormalizeDir(_resolveGameDir); } catch { gameRoot = null; }
             }
             var rel = b.Path.Replace('\\', '/').TrimStart('/');
             string[] variants = { rel, rel + ".bundle", rel + ".bundle.bin" };
@@ -841,28 +915,27 @@ namespace ExileKit.Core
                 foreach (var root in roots)
                 {
                     var cand = System.IO.Path.Combine(root, v);
-                    if (File.Exists(cand)) { b.FilePath = cand; return; }
+                    if (!File.Exists(cand)) continue;
+                    if (gameRoot == null || !IsUnderGameDir(gameRoot, cand)) continue;   // 逃出游戏目录的候选直接跳过
+                    b.FilePath = cand; return;
                 }
             // 大小写不敏感按文件名兜底
             var name = System.IO.Path.GetFileName(rel).ToLowerInvariant();
             foreach (var root in roots)
             {
                 if (!Directory.Exists(root)) continue;
-                try
+                foreach (var fn in GetRootFilesCached(root))
                 {
-                    foreach (var fn in Directory.GetFiles(root))
-                    {
-                        var low = System.IO.Path.GetFileName(fn).ToLowerInvariant();
-                        if (low == name || low == name + ".bin" ||
-                            (low.StartsWith(name) && (low.EndsWith(".bundle") || low.EndsWith(".bundle.bin"))))
-                        { b.FilePath = fn; return; }
-                    }
+                    if (gameRoot == null || !IsUnderGameDir(gameRoot, fn)) continue;
+                    var low = System.IO.Path.GetFileName(fn).ToLowerInvariant();
+                    if (low == name || low == name + ".bin" ||
+                        (low.StartsWith(name) && (low.EndsWith(".bundle") || low.EndsWith(".bundle.bin"))))
+                    { b.FilePath = fn; return; }
                 }
-                catch (IOException) { }
             }
         }
 
-        public IndexFileRecord FindFile(string path)
+        public IndexFileRecord? FindFile(string path)
         {
             ulong h = NameHash.Compute(path.ToLowerInvariant());
             if (Files.TryGetValue(h, out var rec)) return rec;
@@ -876,7 +949,7 @@ namespace ExileKit.Core
         // InitPatchState 的后台 GC 任务里也会被调用，所以整个「取缓存→解压→淘汰」必须加锁，
         // 否则另一个线程 Dispose 掉正在读的映射会抛 ObjectDisposedException。
         readonly long[] _cacheIds = new long[2];
-        readonly BundleFile[] _cacheFiles = new BundleFile[2];
+        readonly BundleFile?[] _cacheFiles = new BundleFile?[2];
         readonly object _cacheLock = new();
 
         /// <summary>解出索引内文件。useCache=true 用于批量操作（同 bundle 多文件避免重复读盘解压）。</summary>
@@ -886,7 +959,7 @@ namespace ExileKit.Core
             if (!useCache) return ExtractUncached(rec, oodle);
             lock (_cacheLock)
             {
-                BundleFile bf = null;
+                BundleFile? bf = null;
                 for (int i = 0; i < _cacheIds.Length; i++)
                     if (_cacheIds[i] == rec.BundleId && _cacheFiles[i] != null) { bf = _cacheFiles[i]; break; }
                 if (bf == null)

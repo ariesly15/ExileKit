@@ -46,6 +46,13 @@ namespace ExileKit
         static ApplyItemVm WarnItem(string name, string file, string summary) =>
             new() { Tag = name, TagBrush = TagRedBrush, File = file, Summary = "注意：" + summary };
 
+        /// <summary>魔物显示位的目标映射：开关关着 = 全部恢复显示；开着 = 按当前勾选清单。
+        /// 写回计划与待应用判定共用这一份口径，避免两处漂移。
+        /// 注意：真正落笔的只有红兽行（GameSession.OriginalRedRows），
+        /// 这里给出的目标值对黄兽 / 普通行不生效。</summary>
+        IEnumerable<KeyValuePair<int, bool>> BeastToggleMap(bool restoreAll) =>
+            _session.Rows.Select(r => new KeyValuePair<int, bool>(r.Row, restoreAll || r.Shown));
+
         // ---------- 写回计划与预览 ----------
         int BuildApplyPlan(Action<int, string> progress = null)
         {
@@ -62,34 +69,48 @@ namespace ExileKit
             _planItems = [];
             if (_session == null) return 0;
 
-            int beastChanged = 0, hiddenChanged = 0;
+            int hiddenChanged = 0, lockedChanged = 0;
+            // 写回口径：只有「原本就是红兽」的行允许改（GameSession.OriginalRedRows）。
+            // 黄兽 / 普通行的字节一个都不动；方案导入等途径改到这些行时只在预览里提示「不写回」，
+            // 避免用户以为改了生效。开关关闭（恢复显示）时目标本来就是「全显示」，
+            // 非红兽行不在此列，不算被忽略的改动。
+            bool restoreAll = !_uiBeastShow;
+            var redRows = _session.OriginalRedRows();
+            var baseToggles = _session.CurrentBeastToggles();   // 客户端现状 = 写回的基准字节
             // 可见集（名称过滤 / 初子开关）与写回集口径不同：隐藏行的勾选仍会持久化到客户端。
             // 这里统计被隐藏的改动数，在预览里明确告知，避免用户「改完隐藏就以为没生效」。
-            var visibleRows = new HashSet<BeastVm>(FilteredVm());
+            var visibleRowIds = new HashSet<int>(FilteredVm().Select(vm => vm.Source.Row));
             foreach (var r in _session.Rows)
             {
-                if (!_diskShown.TryGetValue(r.Row, out var d) || d == r.Shown) continue;
-                beastChanged++;
-                if (!visibleRows.Any(vm => vm.Source.Row == r.Row)) hiddenChanged++;
+                if (!baseToggles.TryGetValue(r.Row, out var cur) || cur == r.Shown) continue;
+                if (!redRows.Contains(r.Row))
+                {
+                    if (!restoreAll) lockedChanged++;
+                    continue;
+                }
+                if (!visibleRowIds.Contains(r.Row)) hiddenChanged++;
             }
-            // 魔物显示受总开关控制：打开 = 按清单隐藏；关闭 = 只要客户端还有隐藏行就全部恢复显示。
-            // 判定基于客户端实际状态（_diskShown），与 manifest 记录无关：
-            // 开开关但清单本来就与客户端一致时不写文件；关开关但客户端仍是隐藏态时必须还原。
-            bool beastRestore = !_uiBeastShow && _diskShown.Values.Any(v => !v);
-            if (beastRestore || (_uiBeastShow && beastChanged > 0))
+            // 魔物显示受总开关控制：打开 = 按清单隐藏；关闭 = 把红兽行全部恢复显示。
+            // 判定用「实际会改动多少字节」这一唯一口径（CountBeastWrites 与写回同一套规则），
+            // 既不受 UI 侧磁盘快照被修正的影响，也不会把本来就该是隐藏的黄兽行算进来。
+            string beastFile = "data/…/" + System.IO.Path.GetFileName(_session.BestiaryPath);
+            // 物化一次：计数与生成新字节必须读同一份目标值，否则两次枚举之间勾选变了，
+            // 预览里的「N 行变更」就会和真正写出去的字节数对不上。
+            var map = BeastToggleMap(restoreAll).ToList();
+            int beastWrites = _session.CountBeastWrites(map);
+            if (beastWrites > 0)
             {
-                var map = _session.Rows.Select(r =>
-                    new KeyValuePair<int, bool>(r.Row, beastRestore ? true : r.Shown));
-                int hiddenNow = _session.Rows.Count(r => !r.Shown);
-                string detail = beastRestore
-                    ? "关闭魔物显示控制 · 全部魔物恢复显示"
-                    : $"{beastChanged} 个显示位勾选变更"
+                var bytes = _session.NewBestiaryBytes(map, out int written, out _);
+                int hiddenNow = _session.Rows.Count(r => redRows.Contains(r.Row) && !r.Shown);
+                string detail = restoreAll
+                    ? $"关闭魔物显示控制 · 恢复 {written} 个原本为红兽的显示位（其余行不动）"
+                    : $"{written} 个红兽显示位变更"
                       + (hiddenChanged > 0 ? $"（其中 {hiddenChanged} 项当前被筛选隐藏，仍会写回）" : "")
                       + (hiddenNow > 0 ? $" · 清单共隐藏 {hiddenNow} 个" : "");
                 _planWrites.Add(new FileWrite
                 {
                     Path = _session.BestiaryPath,
-                    NewBytes = _session.NewBestiaryBytes(map),
+                    NewBytes = bytes,
                     FeatureName = "魔物显示",
                     Summary = detail,
                 });
@@ -97,9 +118,21 @@ namespace ExileKit
                 {
                     Tag = "魔物显示",
                     TagBrush = TagBlueBrush,
-                    File = "data/…/" + System.IO.Path.GetFileName(_session.BestiaryPath),
+                    File = beastFile,
                     Summary = detail,
                 });
+            }
+            if (lockedChanged > 0)
+            {
+                _planItems.Add(WarnItem("魔物显示", beastFile,
+                    $"{lockedChanged} 行不是红兽，按规则不写回（原本的黄兽 / 普通行保持原样）"));
+                Log.Info($"魔物显示 · {lockedChanged} 行非红兽改动被忽略（只写红兽行）");
+            }
+            if (_uiBeastShow && redRows.Count == 0)
+            {
+                _planItems.Add(WarnItem("魔物显示", beastFile,
+                    "野兽资料没匹配到任何红兽行，本项不会写回客户端"));
+                Log.Warn("魔物显示 · 野兽资料未匹配到任何红兽行，已跳过写回");
             }
 
             if (!_session.PathsAvailable) return _planWrites.Count;
@@ -142,6 +175,8 @@ namespace ExileKit
                     ParticleLevel = _uiParticleLevel,
                     MudLevel = _uiMudLevel,
                     PrevMudLevel = _manMudLevel,
+                    LegionProtect = _cfgLegionProtect,
+                    PrevLegionProtect = _manLegionProtect,
                     SkillBlock = _uiSkillBlock,
                     SpectreBlock = _uiSpectre,
                     BossProtect = _uiBossProtect,
@@ -388,8 +423,24 @@ namespace ExileKit
             // 性能补丁要扫描成千上万个客户端文件：先给全窗进度反馈，再出预览。
             bool perf = PerfPending();
             if (perf) ShowWriteBusy("正在扫描性能补丁文件…");
-            int n = await BuildApplyPlanSafeAsync(perf ? PerfProgress : null);
-            if (perf) HideWriteBusy();
+            int n;
+            try
+            {
+                n = await BuildApplyPlanSafeAsync(perf ? PerfProgress : null);
+            }
+            catch (Exception ex)
+            {
+                // BuildApplyPlanSafeAsync 只有 try/finally：扫描失败时异常会从这个 async void
+                // 直接逃到全局处理器，而 HideWriteBusy 放在 await 之后永远跑不到，
+                // 全窗遮罩会一直卡在屏幕上。
+                Log.Error("构建写回计划失败", ex);
+                ShowResult(false, "扫描客户端文件失败：" + ex.Message);
+                return;
+            }
+            finally
+            {
+                if (perf) HideWriteBusy();
+            }
             if (n < 0) return;
             if (n == 0)
             {
@@ -506,11 +557,14 @@ namespace ExileKit
                 SaveManifest();
 
                 // 磁盘状态同步（写回后客户端 = UI 状态）
-                // 仅在真的执行了「全部恢复显示」时把内存行状态一起归位；
-                // 开关关闭但客户端本来就全显示时不能动，否则会把用户在弹窗里勾好的清单清掉。
+                // 仅在真的执行了「恢复显示」时把内存行状态一起归位；
+                // 开关关闭但客户端本来就没有隐藏的红兽时不能动，否则会把用户在弹窗里勾好的清单清掉。
+                // 归位也只动红兽行：其余行的字节这次一个都没写，内存值必须保持与客户端一致。
                 if (!_uiBeastShow && writes.Any(w => w.FeatureName == "魔物显示"))
                 {
-                    foreach (var r in _session.Rows) r.Shown = true;
+                    var redRows = _session.OriginalRedRows();
+                    foreach (var r in _session.Rows)
+                        if (redRows.Contains(r.Row)) r.Shown = true;
                     foreach (var vm in _all) vm.Refresh();
                 }
                 _diskShown = _session.Rows.ToDictionary(r => r.Row, r => r.Shown);
@@ -563,9 +617,20 @@ namespace ExileKit
             // 在进确认框之前就拦住——不能在用户点了「确定」之后才失败。
             // false = 已确认失效；null = 无法判定（exe 读不到 / 创建时间不可解析），同样不放行。
             var backupRoot = Path.Combine(_session.GameDir, "__POE_Tools_Backup");
-            var backupManifest = BackupManifest.Load(backupRoot);
-            bool? fresh = backupManifest.MatchesClient(StartupSnapshotStore.ReadClientStamp(_session.GameDir),
-                                                       out string staleWhy);
+            bool? fresh;
+            string staleWhy;
+            try
+            {
+                fresh = BackupManifest.Load(backupRoot)
+                    .MatchesClient(StartupSnapshotStore.ReadClientStamp(_session.GameDir), out staleWhy);
+            }
+            catch (InvalidDataException ex)
+            {
+                // 清单损坏既不能按「版本匹配」放行，也不适用下面那两套固定文案，单独说明。
+                Log.Warn("拒绝还原：备份清单不可用 · " + ex.Message);
+                ShowResult(false, "无法还原：原版备份清单已损坏。\n\n" + ex.Message);
+                return;
+            }
             if (fresh != true)
             {
                 Log.Warn($"拒绝还原：{(fresh == false ? "原版备份已过期" : "无法确认备份版本")} · " + staleWhy);

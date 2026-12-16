@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -66,7 +67,7 @@ namespace ExileKit.Core
         [DllImport("advapi32.dll", SetLastError = true)]
         static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
         [DllImport("advapi32.dll", SetLastError = true)]
-        static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int ret);
+        static extern bool GetTokenInformation(IntPtr token, int cls, out uint info, uint len, out uint ret);
 
         const uint MouseLeftDown = 0x0002;
         const uint MouseLeftUp = 0x0004;
@@ -162,8 +163,8 @@ namespace ExileKit.Core
             if (!OpenProcessToken(process, 0x0008, out token)) return false; // TOKEN_QUERY
             try
             {
-                int info;
-                if (!GetTokenInformation(token, 20, out info, sizeof(int), out _)) return false; // TokenElevation
+                uint info;
+                if (!GetTokenInformation(token, 20, out info, sizeof(uint), out _)) return false; // TokenElevation
                 return info != 0;
             }
             finally { CloseHandle(token); }
@@ -173,6 +174,8 @@ namespace ExileKit.Core
         public static bool MoveTo(int x, int y) => SetCursorPos(x, y);
 
         /// <summary>在当前光标位置模拟一次左键单击（不移动光标）。按住 30ms，避免点击过快被游戏忽略。</summary>
+        /// <remarks>这里的 Thread.Sleep 是有意的同步阻塞：调用方都在后台线程（热键/自动点击任务），
+        /// 改成异步会改变调用方契约。</remarks>
         public static void LeftClickHere()
         {
             mouse_event(MouseLeftDown, 0, 0, 0, IntPtr.Zero);

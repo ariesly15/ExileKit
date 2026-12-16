@@ -37,7 +37,7 @@ namespace ExileKit
 
         void OpenBeastConfig()
         {
-            // 未加载时也照常打开：弹窗里会显示空态引导（点菜单「加载游戏目录」）
+            // 未加载时也照常打开：弹窗里会显示空态引导（设置页可重新选择目录）
             BeastConfigView.ClosePopups();
             ApplyView();
             BeastConfigOverlay.Visibility = Visibility.Visible;

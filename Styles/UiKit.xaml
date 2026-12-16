@@ -6,10 +6,11 @@
          UiKit.xaml  通用控件样式库（无 code-behind、无项目内类型依赖）
 
          本项目：已在 App.xaml 通过 MergedDictionaries 全局引入，任何窗口直接写：
-             Button     Style 用 AppBlueSolidButton / AppPrimaryButton / AppWhiteButton / TextButton
+             Button     Style 用 AppPrimaryButton / AppWhiteButton / TextButton / IconButton
              CheckBox   Style 用 ToggleSwitch（开关）或 CellTriCheck / LabeledTriCheck（勾选框）
              RadioButton Style 用 SegTab（分段页签）或 ChipRadio（选项芯片）
              ToggleButton Style 用 DiffToggle
+             Path       Style 用 CardIconPath（卡片前缀线性图标，配 CardIcon 圆底）
 
          其它 WPF 项目复用：只拷贝本文件，在 App.xaml 的 Application.Resources 里合并：
              ResourceDictionary.MergedDictionaries 里加一行
@@ -22,21 +23,27 @@
          引入后会对整个应用生效；不想全局生效就把这几个 Style 加 x:Key 并显式引用。
 
          注意：字典内的 StaticResource 按顺序解析，被引用的画刷和模板必须写在
-         引用者之前（例如 NoBarScrollViewerTemplate 必须早于 DataGridOverlayTemplate）。
+         引用者之前（例如 NoBarScrollViewerTemplate 必须早于 DataGridOverlayTemplate、
+         OverlayScrollBar 必须早于 OverlayScrollViewerTemplate）。
          改动配色只改最上面的 SolidColorBrush 即可，组件会自动跟随。
 
          组件清单
            配色   AccentBrush / AccentHover / AccentPressed / TextMain /
                   SecondaryText / CardStroke / CtrlStroke / CtrlStrokeHover
-           按钮   AppButton（基底白） / AppPrimaryButton（红） /
-                  AppBlueButton（浅蓝） / AppBlueSolidButton（蓝实心） /
-                  AppWhiteButton（白） / AppSplitLeftButton + AppSplitRightButton（成对） /
-                  TextButton（纯文字）
+                  ScrimBrush / VeilBrush（遮罩与加载幕，深色主题下不会洗白）
+                  WarnBgBrush / WarnStrokeBrush / WarnTextBrush（警示提示条）
+           按钮   AppButton（基底白） / AppPrimaryButton（主色实心） /
+                  AppBlueButton（浅蓝） / AppWhiteButton（白） /
+                  AppSplitLeftButton + AppSplitRightButton（成对） /
+                  TextButton（纯文字） / IconButton（纯图标） / NoticeChip（胶囊）
            开关   ToggleSwitch（40x22 滑动开关，基于 CheckBox）
            勾选   CellTriCheck（16x16 三态方框） / LabeledTriCheck（同款方框带文字）
            导航   SegTab / ChipRadio / TopMenuItem / DiffToggle
            输入   TextBox / PasswordBox / ComboBox / ComboBoxItem / MenuItem 隐式样式
-           容器   NoBarScrollViewerTemplate / DataGridOverlayTemplate / PopShadow
+           图标   CardIcon（26x26 圆底） / CardIconPath（线性图标）
+           焦点   KeyboardFocusRing（只给可交互控件，容器不画）
+           容器   NoBarScrollViewerTemplate / OverlayScrollViewerTemplate +
+                  OverlayScrollBar / DataGridOverlayTemplate / PopShadow
          ==================================================================== -->
 
         <!-- ============ 全局配色（语义画刷，主题切换时由 ThemePalette 替换） ============
@@ -72,6 +79,18 @@
         <SolidColorBrush x:Key="InputPlaceholderBrush" Color="#BFBFBF" />
         <SolidColorBrush x:Key="InputDisabledBgBrush" Color="#F5F5F5" />
 
+        <!-- ============ 遮罩 / 加载幕 / 警示提示条 ============
+             弹窗遮罩与加载幕原先是写死的 #73000000 / #A6FFFFFF / #E6FFFFFF：
+             白色遮罩在深色主题下会把整窗洗成一片白。改成语义画刷后由 ThemePalette 按主题替换。
+             警示三色（底 / 描边 / 文字）同理：浅色是奶油底，深色要压成暗琥珀。 -->
+        <SolidColorBrush x:Key="ScrimBrush" Color="#73000000" />
+        <SolidColorBrush x:Key="ScrimStrongBrush" Color="#E6000000" />
+        <SolidColorBrush x:Key="VeilBrush" Color="#A6FFFFFF" />
+        <SolidColorBrush x:Key="VeilHeavyBrush" Color="#E6FFFFFF" />
+        <SolidColorBrush x:Key="WarnBgBrush" Color="#FFF4E5" />
+        <SolidColorBrush x:Key="WarnStrokeBrush" Color="#F0B357" />
+        <SolidColorBrush x:Key="WarnTextBrush" Color="#8A4B08" />
+
         <!-- ============ 系统焦点虚线框：换成空模板 ============
              WPF 默认的 FocusVisualStyle（SystemParameters.FocusVisualStyleKey）是 1px 黑色点线框，
              而且它是 FrameworkElement 的继承属性 —— Border / Grid / ScrollViewer 全挂着。
@@ -86,6 +105,23 @@
                 <Setter.Value>
                     <ControlTemplate>
                         <Rectangle SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ 键盘焦点环：只给可交互控件用 ============
+             全局 FocusVisualStyle 被清空后，Tab 键切换完全没有焦点指示（鼠标用户无感，键盘用户不可用）。
+             这里补一个只给按钮 / 开关 / 勾选 / 页签用的焦点环：容器（Border / Grid / ScrollViewer）
+             仍然不画，避免上一条注释里说的「点一下滚动区就冒出一圈框」。
+             FocusVisualStyle 是继承属性，但只有拿到键盘焦点的元素才会真的画出环，
+             所以在控件样式里显式挂上即可，不会污染子元素。 -->
+        <Style x:Key="KeyboardFocusRing" TargetType="Control">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"
+                                   RadiusX="8" RadiusY="8" Margin="-2" SnapsToDevicePixels="True" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -118,18 +154,46 @@
             </ControlTemplate.Triggers>
         </ControlTemplate>
 
+        <!-- 主色按钮模板：悬停 / 按下整块换成 AccentHover / AccentPressed。
+             主色按钮原先有两套（AppPrimaryButton 走黑色叠加、AppBlueSolidButton 走整块换色），
+             默认靛蓝主题下两者颜色完全相同、只有 hover 手感不同，弹窗里混着用看不出差别但手感不一致。
+             统一成这一套：叠加层在彩色底上几乎看不见，整块换色才稳。 -->
+        <ControlTemplate x:Key="AppAccentButtonTemplate" TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentHover}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentPressed}" />
+                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPressed}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
         <Style x:Key="AppButton" TargetType="Button">
-            <Setter Property="Height" Value="34" />
+            <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="16,0" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
             <Setter Property="Background" Value="{DynamicResource BtnBgBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CtrlStroke}" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
             <Setter Property="Template" Value="{StaticResource AppButtonTemplate}" />
         </Style>
 
         <Style x:Key="AppPrimaryButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+            <Setter Property="Template" Value="{StaticResource AppAccentButtonTemplate}" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
@@ -161,36 +225,6 @@
             <Setter Property="Foreground" Value="{DynamicResource LinkDeepBrush}" />
             <Setter Property="Background" Value="{DynamicResource LinkSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource LinkSoftBrush}" />
-        </Style>
-
-        <!-- 实心按钮模板：悬停/按下直接替换整块背景（背景铺满整个按钮，不做叠加层） -->
-        <ControlTemplate x:Key="AppSolidButtonTemplate" TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="1" CornerRadius="7">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                  Margin="{TemplateBinding Padding}" />
-            </Border>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkDeepBrush}" />
-                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LinkDeepBrush}" />
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource LinkDeepBrush}" />
-                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LinkDeepBrush}" />
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45" />
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-        <!-- 蓝色实心主按钮：加载游戏目录 -->
-        <Style x:Key="AppBlueSolidButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
-            <Setter Property="Template" Value="{StaticResource AppSolidButtonTemplate}" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="Background" Value="{DynamicResource LinkDeepBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LinkDeepBrush}" />
         </Style>
 
         <!-- 白色次按钮模板：整块背景换色（同上，铺满按钮） -->
@@ -437,16 +471,18 @@
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
                                                 <Border x:Name="cbg" Background="Transparent" CornerRadius="10">
-                                                    <TextBlock x:Name="cico" Text="&#xE711;" FontFamily="Segoe MDL2 Assets"
-                                                               FontSize="11" Foreground="{DynamicResource InputPlaceholderBrush}"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Path x:Name="cico" Width="9" Height="9" Stretch="Uniform"
+                                                          Stroke="{DynamicResource InputPlaceholderBrush}" StrokeThickness="1.5"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                          Data="M 3.5 3.5 L 12.5 12.5 M 12.5 3.5 L 3.5 12.5"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="cico" Property="Foreground" Value="{DynamicResource SecondaryText}" />
+                                                        <Setter TargetName="cico" Property="Stroke" Value="{DynamicResource SecondaryText}" />
                                                     </Trigger>
                                                     <Trigger Property="IsPressed" Value="True">
-                                                        <Setter TargetName="cico" Property="Foreground" Value="{DynamicResource TextMain}" />
+                                                        <Setter TargetName="cico" Property="Stroke" Value="{DynamicResource TextMain}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -529,6 +565,82 @@
             <ScrollContentPresenter Margin="{TemplateBinding Padding}"
                                     Content="{TemplateBinding Content}"
                                     CanContentScroll="{TemplateBinding CanContentScroll}" />
+        </ControlTemplate>
+
+        <!-- ============ 悬浮细滚动条（overlay） ============
+             之前各页面的 ScrollViewer 一律 VerticalScrollBarVisibility="Hidden"：
+             内容溢出时没有任何「下面还有」的线索，也无法拖动定位。
+             换成这套：轨道透明、只画一根半透明细拇指，叠在内容右侧不占布局宽度，
+             内容不足一屏时由 ScrollViewer 自己把滚动条收起来。
+             必须定义在 OverlayScrollViewerTemplate 之前（StaticResource 按顺序解析）。 -->
+        <Style x:Key="OverlayScrollBar" TargetType="ScrollBar">
+            <Setter Property="Width" Value="10" />
+            <!-- 主题默认 ScrollBar 的最小宽度会盖过 Width（实测 16.8），必须显式清零才能保持 10 -->
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <!-- 拇指宽度由 ScrollBar 模板触发器在悬停时从 4 调到 6：
+                                         滚动条自身宽度固定 10，变化只发生在内部，不影响内容布局宽度 -->
+                                    <Thumb x:Name="Thumb" HorizontalAlignment="Center" Width="4">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="tb" Background="{DynamicResource TextMain}" CornerRadius="3"
+                                                        Opacity="0.22" Margin="0,1" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="tb" Property="Opacity" Value="0.42" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="tb" Property="Opacity" Value="0.55" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Thumb" Property="Width" Value="6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 悬浮滚动条 ScrollViewer 模板：滚动条不占内容列，而是右移到外层留白/内边距里（Margin 右 -12），
+             所以滚动条出现 / 消失时内容宽度不变，不会把卡片挤窄再弹回。
+             滚动范围 / 视口 / 位置必须显式绑定：ScrollViewer 的代码只负责事件与可视性，
+             模板里不绑的话 ScrollBar 会停在默认 Maximum=1、ViewportSize=0，拇指缩成一个点且拖不动。 -->
+        <ControlTemplate x:Key="OverlayScrollViewerTemplate" TargetType="ScrollViewer">
+            <Grid>
+                <ScrollContentPresenter Margin="{TemplateBinding Padding}"
+                                        Content="{TemplateBinding Content}"
+                                        CanContentScroll="{TemplateBinding CanContentScroll}" />
+                <ScrollBar x:Name="PART_VerticalScrollBar" Style="{StaticResource OverlayScrollBar}"
+                           Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                           Minimum="0"
+                           Maximum="{TemplateBinding ScrollableHeight}"
+                           ViewportSize="{TemplateBinding ViewportHeight}"
+                           LargeChange="{TemplateBinding ViewportHeight}"
+                           Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                           Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                           Margin="0,2,-12,2" />
+            </Grid>
         </ControlTemplate>
 
         <!-- ============ ComboBox：圆角、箭头、卡片式下拉 ============ -->
@@ -693,6 +805,64 @@
         <!-- ============ 浮层卡片效果 ============ -->
         <DropShadowEffect x:Key="PopShadow" BlurRadius="14" ShadowDepth="2" Opacity="0.16" />
 
+        <!-- ============ 卡片前缀图标（26x26 主色浅底圆 + 居中线性图标） ============
+             画面增强页 / 设置页的每张卡片开头都有同一套「圆底 + 线性图标」，
+             之前是 13 处手抄的 Grid + Ellipse + Path；抽成组件后只写 Data 与尺寸。
+             图标统一走 CardIconPath：线宽 1.4、圆头圆角、主色描边。
+             原先设置页与各弹窗里的 Segoe MDL2 实心字形已全部换成同风格线性 Path
+             （实心字形在线性图标旁边视觉重量明显偏重）。 -->
+        <Style x:Key="CardIcon" TargetType="ContentControl">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Grid Background="Transparent">
+                            <Ellipse Fill="{DynamicResource AccentSoftBrush}" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CardIconPath" TargetType="Path">
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="StrokeThickness" Value="1.4" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="Width" Value="13" />
+            <Setter Property="Height" Value="13" />
+        </Style>
+
+        <!-- ============ 卡片外壳与标题文字 ============
+             画面增强页 9 张卡片与设置页 4 块面板的外壳属性完全一致（底色 / 描边 / 1px / 圆角 10 / 内边距 14,12）。
+             MarkCard 每次刷新都会以本地值覆盖 Background / BorderBrush / BorderThickness，
+             这里只是给默认值，改动高亮仍然走本地值，不受影响。 -->
+        <Style x:Key="FeatureCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
+        </Style>
+
+        <Style x:Key="CardDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+
         <!-- ============ DataGrid 模板：列头固定在顶部（不随数据滚动），滚动条彻底隐藏 ============ -->
         <ControlTemplate x:Key="DataGridOverlayTemplate" TargetType="DataGrid">
             <Border Background="{TemplateBinding Background}"
@@ -748,7 +918,8 @@
         <Style x:Key="SegTab" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -775,6 +946,7 @@
         <Style x:Key="ChipRadio" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
             <Setter Property="Template">
@@ -807,6 +979,7 @@
         <Style x:Key="ToggleSwitch" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
@@ -834,6 +1007,7 @@
         <Style x:Key="CellTriCheck" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
@@ -877,7 +1051,8 @@
         <Style x:Key="LabeledTriCheck" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -928,6 +1103,7 @@
         <Style x:Key="DiffToggle" TargetType="ToggleButton">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{DynamicResource LinkDeepBrush}" />
             <Setter Property="Template">

@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:ExileKit.Controls"
              Focusable="True">
-    <Grid x:Name="Root" Background="#73000000" Focusable="True" KeyDown="Root_KeyDown">
+    <Grid x:Name="Root" Background="{DynamicResource ScrimBrush}" Focusable="True" KeyDown="Root_KeyDown">
 
         <!-- MaxWidth + Stretch：宽窗口时固定 600 居中，窗口变窄时自动收缩，避免左侧溢出被裁 -->
         <Border MaxWidth="600" MaxHeight="700" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -21,13 +21,13 @@
                     <TextBlock Text="魔物显示" FontSize="16" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextMain}" />
                     <TextBlock Text="取消勾选 = 小地图隐藏（工艺也不可用）。改完点「完成」，再点顶部「应用」写回客户端。"
-                               FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                               FontSize="11" Foreground="{DynamicResource SecondaryText}" TextWrapping="Wrap" Margin="0,4,0,0" />
                     <!-- 风险说明：此处"隐藏"改的是 bestiarycapturablemonsters.datc64 的红/黄野兽标记位，
                          取消勾选一只红野兽会把它变成黄野兽，其专属魔物园工艺随之失效；且必需格有服务端校验。
                          客户端数据里"图标颜色 / 红黄身份 / 工艺"是同一个位，无法只隐藏而不影响工艺。 -->
                     <Border Margin="0,8,0,0" Padding="9,7" CornerRadius="6"
-                            Background="#FFF4E5" BorderBrush="#F0B357" BorderThickness="1">
-                        <TextBlock TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="#8A4B08">
+                            Background="{DynamicResource WarnBgBrush}" BorderBrush="{DynamicResource WarnStrokeBrush}" BorderThickness="1">
+                        <TextBlock TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource WarnTextBrush}">
                             <Run FontWeight="SemiBold" Text="注意：" />
                             <Run Text="如需正常做工艺，请保持红魔物为勾选状态。配方必需格还有服务端校验，改这类数据存在账号风险。" />
                         </TextBlock>
@@ -53,8 +53,10 @@
                                         Style="{StaticResource AppWhiteButton}" Padding="0"
                                         Focusable="False" Click="BtnCopyNames_Click"
                                         ToolTip="复制已选中魔物名称">
-                                    <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                               Foreground="{DynamicResource SecondaryText}" HorizontalAlignment="Center" />
+                                    <Path Width="14" Height="14" Stretch="Uniform"
+                                          Stroke="{DynamicResource SecondaryText}" StrokeThickness="1.4"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Data="M 6 6 H 13 V 13 H 6 Z M 10 6 V 3 H 3 V 10 H 6" />
                                 </Button>
                     </StackPanel>
 
@@ -64,8 +66,10 @@
                             Style="{StaticResource AppWhiteButton}"
                             Focusable="False" Click="BtnReleaseSettings_Click"
                             ToolTip="释放设置（快捷键 / 次数 / 间隔 / 点击坐标）。释放由快捷键开始 / 停止">
-                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                   Foreground="{DynamicResource SecondaryText}" HorizontalAlignment="Center" />
+                        <Path Width="14" Height="14" Stretch="Uniform"
+                              Stroke="{DynamicResource SecondaryText}" StrokeThickness="1.4"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Data="M 2 4.5 H 4.6 M 7.4 4.5 H 14 M 2 8 H 8.6 M 11.4 8 H 14 M 2 11.5 H 3.6 M 6.4 11.5 H 14 M 4.6 4.5 A 1.4 1.4 0 1 0 7.4 4.5 A 1.4 1.4 0 1 0 4.6 4.5 M 8.6 8 A 1.4 1.4 0 1 0 11.4 8 A 1.4 1.4 0 1 0 8.6 8 M 3.6 11.5 A 1.4 1.4 0 1 0 6.4 11.5 A 1.4 1.4 0 1 0 3.6 11.5" />
                     </Button>
                 </Grid>
 
@@ -96,7 +100,7 @@
                                     <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
                                     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
-                                    <Setter Property="FontSize" Value="12.5" />
+                                    <Setter Property="FontSize" Value="13" />
                                     <Setter Property="Height" Value="40" />
                                     <Setter Property="Padding" Value="12,0,0,0" />
                                     <Setter Property="BorderBrush" Value="{DynamicResource SurfaceAltBrush}" />
@@ -137,47 +141,6 @@
                                     </Style.Triggers>
                                 </Style>
 
-                                <!-- 浏览器式悬浮滚动条：细圆角，平时隐藏，滚动/悬停右侧边缘时出现 -->
-                                <Style x:Key="OverlayScrollBar" TargetType="ScrollBar">
-                                    <Setter Property="Width" Value="10" />
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="ScrollBar">
-                                                <Grid Background="Transparent">
-                                                    <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                                        <Track.DecreaseRepeatButton>
-                                                            <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
-                                                        </Track.DecreaseRepeatButton>
-                                                        <Track.IncreaseRepeatButton>
-                                                            <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
-                                                        </Track.IncreaseRepeatButton>
-                                                        <Track.Thumb>
-                                                            <Thumb>
-                                                                <Thumb.Template>
-                                                                    <ControlTemplate TargetType="Thumb">
-                                                                        <Border x:Name="tb" Background="{DynamicResource TextMain}" CornerRadius="2"
-                                                                                Opacity="0.22" Margin="3,1" />
-                                                                        <ControlTemplate.Triggers>
-                                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                                <Setter TargetName="tb" Property="Opacity" Value="0.42" />
-                                                                            </Trigger>
-                                                                            <Trigger Property="IsDragging" Value="True">
-                                                                                <Setter TargetName="tb" Property="Opacity" Value="0.55" />
-                                                                            </Trigger>
-                                                                        </ControlTemplate.Triggers>
-                                                                    </ControlTemplate>
-                                                                </Thumb.Template>
-                                                            </Thumb>
-                                                        </Track.Thumb>
-                                                    </Track>
-                                                </Grid>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                                <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBar}" />
-
                                 <!-- 行右键菜单：市集（国际服 / 国服），圆角卡片样式，去掉默认模板的竖线 -->
                                 <Style x:Key="RowMenuStyle" TargetType="ContextMenu">
                                     <!-- 关掉系统菜单阴影（矩形直角），改用模板内 PopShadow（圆角柔和） -->
@@ -198,7 +161,7 @@
                                     <ContextMenu.Resources>
                                         <Style TargetType="MenuItem">
                                             <Setter Property="Foreground" Value="{DynamicResource TextMain}" />
-                                            <Setter Property="FontSize" Value="12.5" />
+                                            <Setter Property="FontSize" Value="13" />
                                             <Setter Property="Template">
                                                 <Setter.Value>
                                                     <ControlTemplate TargetType="MenuItem">
@@ -380,7 +343,7 @@
                                                         <Border Grid.Column="1" Background="{DynamicResource LinkDeepBrush}" CornerRadius="3"
                                                                 Padding="4,1" Margin="6,0,0,0" VerticalAlignment="Top"
                                                                 Visibility="{Binding FirstBornTag}">
-                                                            <TextBlock Text="初子" FontSize="10" Foreground="White" />
+                                                            <TextBlock Text="初子" FontSize="11" Foreground="White" />
                                                         </Border>
                                                     </Grid>
                                                     <TextBlock Text="{Binding NameEn}" FontSize="11" Opacity="0.55"
@@ -468,18 +431,29 @@
                                 </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
+                        <!-- 悬浮滚动条：表格模板里的滚动条是彻底隐藏的（列头物理固定在滚动区外），
+                             这里叠一根由 code-behind 双向接线的独立滚动条，内容溢出时给出「下面还有」的线索。
+                             压住右侧 10px：名称列是 * 宽、价格列固定 100，不会被挡。 -->
+                        <ScrollBar x:Name="GridScrollBar" Style="{StaticResource OverlayScrollBar}"
+                                   Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                                   Margin="0,42,3,4" Visibility="Collapsed" />
                         <!-- 空态引导（未加载 / 过滤后无结果） -->
                         <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" TextAlignment="Center"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Margin="24,0" FontSize="13" Foreground="{DynamicResource MutedText}"
+                                   Margin="24,0" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                    Visibility="Collapsed" />
                          </Grid>
                 </Border>
 
-                <StackPanel Grid.Row="3" Margin="0,12,0,0" HorizontalAlignment="Right">
+                <Grid Grid.Row="3" Margin="0,12,0,0">
+                    <!-- 位置提示：当前列表里勾选（= 显示）的数量 / 列表条数，与表头三态复选框同一口径 -->
+                    <TextBlock x:Name="CountHint" VerticalAlignment="Center" HorizontalAlignment="Left"
+                               FontSize="12" Foreground="{DynamicResource SecondaryText}"
+                               ToolTip="当前列表中勾选显示的魔物数 / 当前列表条数" />
                     <Button Content="完成" Click="BeastConfigClose_Click"
-                            Style="{StaticResource AppPrimaryButton}" Height="32" Width="100" />
-                </StackPanel>
+                            Style="{StaticResource AppPrimaryButton}" Height="32" Width="100"
+                            HorizontalAlignment="Right" />
+                </Grid>
             </Grid>
         </Border>
 
@@ -492,15 +466,15 @@
                     BorderThickness="1" CornerRadius="8" Margin="8" Padding="12,10"
                     Width="222" Effect="{StaticResource PopShadow}">
                 <StackPanel>
-                    <TextBlock Text="显示选项" FontSize="11" Foreground="{DynamicResource MutedText}" Margin="2,0,0,2" />
+                    <TextBlock Text="显示选项" FontSize="11" Foreground="{DynamicResource SecondaryText}" Margin="2,0,0,2" />
                     <Grid Margin="2,8,2,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Text="展示初子" FontSize="12.5" Foreground="{DynamicResource SecondaryText}" />
-                            <TextBlock Text="魔物园击杀获得 · 4 个" FontSize="11" Foreground="{DynamicResource MutedText}" />
+                            <TextBlock Text="展示初子" FontSize="13" Foreground="{DynamicResource SecondaryText}" />
+                            <TextBlock Text="魔物园击杀获得 · 4 个" FontSize="11" Foreground="{DynamicResource SecondaryText}" />
                         </StackPanel>
                         <CheckBox x:Name="OptFirstBorn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
@@ -513,7 +487,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="展示英文" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
+                        <TextBlock Grid.Column="0" Text="展示英文" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" />
                         <CheckBox x:Name="OptNameEn" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
@@ -526,7 +500,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="展示用途" FontSize="12.5" Foreground="{DynamicResource SecondaryText}"
+                        <TextBlock Grid.Column="0" Text="展示用途" FontSize="13" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" />
                         <CheckBox x:Name="OptUse" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Focusable="False"
@@ -548,7 +522,7 @@
                 <StackPanel>
                     <TextBlock Text="用途" FontSize="12" FontWeight="SemiBold"
                                Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
-                    <TextBlock x:Name="UsePopupText" FontSize="12.5" TextWrapping="Wrap"
+                    <TextBlock x:Name="UsePopupText" FontSize="13" TextWrapping="Wrap"
                                Foreground="{DynamicResource SecondaryText}" MaxWidth="316" LineHeight="19" />
                 </StackPanel>
             </Border>

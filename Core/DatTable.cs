@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,13 +12,17 @@ namespace ExileKit.Core
     ///       foreignrow=16, 数组=16。空引用 0xFE 填充；字符串偏移相对 magic 位置。</summary>
     public sealed class ColumnDef
     {
-        public string Name;
-        public string Type;
+        public string Name = "";
+        public string Type = "";
         public bool Array;
     }
 
     public sealed class DatTable
     {
+        /// <summary>单个字符串最多向前扫描的字节数：datc64 里没有长度前缀，
+        /// 只靠 NUL 结尾，超长扫描遇到损坏表会遍历整个变长数据段。</summary>
+        const int MaxStringScanBytes = 2400;
+
         static int BaseSize(string type)
         {
             switch (type)
@@ -91,20 +96,20 @@ namespace ExileKit.Core
 
         public bool IsNull(int row, int col) => Raw[RowOff(row) + ColOffsets[col]] == 0xFE;
 
-        public string ReadString(int row, int col)
+        public string? ReadString(int row, int col)
         {
             if (IsNull(row, col)) return null;
             ulong v = ReadU64(row, col);
             return StringAt(v);
         }
 
-        public string StringAt(ulong offset)
+        public string? StringAt(ulong offset)
         {
             if (offset >= 0xFFFFFFFFUL) return null;
             int pos = (int)(DataStart + (long)offset);
             if (pos <= 0 || pos >= Raw.Length - 1) return null;
             var sb = new StringBuilder();
-            int limit = Math.Min(Raw.Length - 1, pos + 2400);
+            int limit = Math.Min(Raw.Length - 1, pos + MaxStringScanBytes);
             int q = pos;
             while (q < limit)
             {

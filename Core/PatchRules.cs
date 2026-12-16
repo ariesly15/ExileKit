@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -9,60 +10,60 @@ namespace ExileKit.Core
     /// <summary>小地图迷雾颜色预设。</summary>
     public sealed class MinimapColorPreset
     {
-        public string Id;
-        public string Name;
+        public string Id = "";
+        public string Name = "";
         public float R, G, B;
     }
 
     /// <summary>单条文本编辑：正则替换、按块名清段或删除 JSON 顶层键。</summary>
     public sealed class TextEdit
     {
-        public string Target;        // 正则（替换目标）
-        public string Replacement;   // 替换文本（支持 $1 组引用）
-        public string[] ClearBlocks; // 非空时执行「按块名清整段」
-        public string[] JsonKeys;    // 非空时把内容当 JSON，删除这些顶层键
-        public string Desc;          // 预览摘要
-        public string OnlyIf;        // 仅当内容匹配该正则时才应用
-        public string Unless;        // 内容匹配该正则时跳过（防重复打补丁）
+        public string? Target;       // 正则（替换目标）
+        public string? Replacement;  // 替换文本（支持 $1 组引用）
+        public string[]? ClearBlocks; // 非空时执行「按块名清整段」
+        public string[]? JsonKeys;    // 非空时把内容当 JSON，删除这些顶层键
+        public string? Desc;         // 预览摘要
+        public string? OnlyIf;       // 仅当内容匹配该正则时才应用
+        public string? Unless;       // 内容匹配该正则时跳过（防重复打补丁）
         public int MaxCount;         // 最多替换次数（0 = 不限）
     }
 
     /// <summary>作用于一批路径的规则。</summary>
     public sealed class PatchRule
     {
-        public string PathPattern;   // 文件路径正则（小写匹配）
+        public string PathPattern = "";   // 文件路径正则（小写匹配）
         public List<TextEdit> Edits = [];
     }
 
     /// <summary>一个画面增强功能（开启态的规则 + 检测标记）。</summary>
     public sealed class PatchFeature
     {
-        public string Id;            // minimap / viewdist / fog
-        public string Name;          // 显示名
+        public string Id = "";       // minimap / viewdist / fog
+        public string Name = "";     // 显示名
         public List<PatchRule> RulesOn = [];
-        public string Marker;        // 开启状态标记（文件内容正则）
-        public string MarkerFile;    // 标记所在文件（路径正则，取第一个命中文件检测）
+        public string? Marker;       // 开启状态标记（文件内容正则）
+        public string MarkerFile = ""; // 标记所在文件（路径正则，取第一个命中文件检测）
     }
 
     /// <summary>写回计划中的一个文件。</summary>
     public sealed class FileWrite
     {
-        public string Path;          // 小写完整路径
-        public byte[] OldBytes;      // 当前磁盘内容（纯净存档采集用）；大文件批量覆盖时为 null
-        public byte[] NewBytes;
+        public string Path = "";     // 小写完整路径
+        public byte[]? OldBytes;     // 当前磁盘内容（纯净存档采集用）；大文件批量覆盖时为 null
+        public byte[]? NewBytes;
         /// <summary>按需生成目标内容。用于还原海量文件时避免在规划阶段把全部原内容读进内存：
         /// WriteBack2 处理到该文件所属 bundle 时才调用，用完即弃，内存峰值不随文件数累积。</summary>
-        public Func<byte[]> NewBytesFactory;
+        public Func<byte[]>? NewBytesFactory;
         /// <summary>流式变换：输入为该文件在 bundle 原文中的字节，输出目标字节。
         /// 粒子等 3.8 万文本替换文件用它替代预先生成的 NewBytes——规划阶段只存委托，
         /// 写回时从已解压的 bundle 数据切片现改现写，峰值内存不随文件数累积。</summary>
-        public Func<byte[], byte[]> Transform;
-        public byte[] ResolveNewBytes() => NewBytesFactory != null ? NewBytesFactory() : NewBytes;
-        public string FeatureId;     // 归属功能（null = 魔物显示）
-        public string FeatureName;   // 预览用
-        public string Summary;       // 预览摘要（单文件时具体；分组时为通用描述）
-        public string Before;        // 预览：改动前片段
-        public string After;         // 预览：改动后片段
+        public Func<byte[], byte[]>? Transform;
+        public byte[]? ResolveNewBytes() => NewBytesFactory != null ? NewBytesFactory() : NewBytes;
+        public string? FeatureId;    // 归属功能（null = 魔物显示）
+        public string? FeatureName;  // 预览用
+        public string? Summary;      // 预览摘要（单文件时具体；分组时为通用描述）
+        public string? Before;       // 预览：改动前片段
+        public string? After;        // 预览：改动后片段
         public bool IsRestore;       // 还原（写回纯净内容）
     }
 
@@ -81,7 +82,7 @@ namespace ExileKit.Core
         public const string PatAffliction = @"metadata/effects/environment/league_affliction.*\.(aoc|ao)$";
 
         static TextEdit Rep(string target, string replacement, string desc,
-            string onlyIf = null, string unless = null, int maxCount = 0) =>
+            string? onlyIf = null, string? unless = null, int maxCount = 0) =>
             new() { Target = target, Replacement = replacement, Desc = desc,
                     OnlyIf = onlyIf, Unless = unless, MaxCount = maxCount };
 
@@ -120,7 +121,7 @@ namespace ExileKit.Core
             new(@"desired_mist_color_rgb\s*=\s*float3\(([^)]*)\)");
 
         /// <summary>从着色器中识别当前迷雾颜色，返回最接近的预设 Id（无补丁标记时返回 null）。</summary>
-        public static string DetectMinimapColor(string text)
+        public static string? DetectMinimapColor(string text)
         {
             var m = MistColorRx.Match(text);
             if (!m.Success) return null;
@@ -134,7 +135,7 @@ namespace ExileKit.Core
                 b = float.Parse(parts[2].Trim().TrimEnd('f'), CultureInfo.InvariantCulture);
             }
             catch { return null; }
-            string best = null;
+            string? best = null;
             double bestDist = double.MaxValue;
             foreach (var c in MinimapColors)
             {
@@ -280,8 +281,42 @@ $@"$1
             return list;
         }
 
-        public static PatchFeature Find(List<PatchFeature> all, string id) =>
+        public static PatchFeature? Find(List<PatchFeature> all, string id) =>
             all.Find(f => f.Id == id);
+
+        // ---------- 正则缓存 ----------
+        // ApplyEdits / ClearBlocks 会被逐文件调用（去雾涉及 1466 个 env、泥人与技能屏蔽涉及上万个
+        // .ao/.aoc），每次调用都 new Regex 就是几万次重新解析 + 编译。编译后的实例按 pattern 缓存，
+        // RegexOptions.Compiled 只换执行方式，不影响匹配语义；默认选项与原 Regex.IsMatch /
+        // Regex.Replace / Regex.Match 完全一致。
+        static readonly Dictionary<(string Pattern, RegexOptions Options), Regex> _rxCache = new();
+        static readonly Dictionary<string, Regex> _blockHeaderRx = new(StringComparer.Ordinal);
+        static readonly object _rxLock = new();
+
+        static Regex GetRegex(string pattern, RegexOptions options = RegexOptions.None)
+        {
+            lock (_rxLock)
+            {
+                var key = (pattern, options);
+                if (_rxCache.TryGetValue(key, out var rx)) return rx;
+                rx = new Regex(pattern, options | RegexOptions.Compiled);
+                _rxCache[key] = rx;
+                return rx;
+            }
+        }
+
+        /// <summary>ClearBlocks 用的块头正则（行首 + 词边界 + 可选换行 + 花括号）。</summary>
+        static Regex BlockHeaderRegex(string name)
+        {
+            lock (_rxLock)
+            {
+                if (_blockHeaderRx.TryGetValue(name, out var rx)) return rx;
+                rx = new Regex(@"^[ \t]*" + Regex.Escape(name) + @"\b[ \t]*(\r?\n[ \t]*)?\{",
+                    RegexOptions.Multiline | RegexOptions.Compiled);
+                _blockHeaderRx[name] = rx;
+                return rx;
+            }
+        }
 
         // ---------- 文本编辑执行 ----------
 
@@ -300,7 +335,7 @@ $@"$1
         }
 
         /// <summary>自动识别 UTF-16LE（BOM 或无 BOM）/ UTF-8 并解码。</summary>
-        public static (string text, bool utf16, bool bom) DecodeAuto(byte[] data)
+        public static (string text, bool utf16, bool bom) DecodeAuto(byte[]? data)
         {
             if (data == null || data.Length < 4) return ((data == null ? "" : Encoding.UTF8.GetString(data)), false, false);
             if (data[0] == 0xFF && data[1] == 0xFE)
@@ -333,8 +368,8 @@ $@"$1
             int n = 0;
             foreach (var e in edits)
             {
-                if (e.OnlyIf != null && !Regex.IsMatch(original, e.OnlyIf)) continue;
-                if (e.Unless != null && Regex.IsMatch(original, e.Unless)) continue;
+                if (e.OnlyIf != null && !GetRegex(e.OnlyIf).IsMatch(original)) continue;
+                if (e.Unless != null && GetRegex(e.Unless).IsMatch(original)) continue;
                 if (e.JsonKeys != null)
                 {
                     var (t2, c2) = RemoveJsonKeys(text, e.JsonKeys);
@@ -349,8 +384,8 @@ $@"$1
                 else if (!string.IsNullOrEmpty(e.Target))
                 {
                     var t2 = e.MaxCount > 0
-                        ? new Regex(e.Target).Replace(text, e.Replacement ?? "", e.MaxCount)
-                        : Regex.Replace(text, e.Target, e.Replacement ?? "");
+                        ? GetRegex(e.Target).Replace(text, e.Replacement ?? "", e.MaxCount)
+                        : GetRegex(e.Target).Replace(text, e.Replacement ?? "");
                     if (t2 != text) { text = t2; n++; }
                 }
             }
@@ -380,14 +415,15 @@ $@"$1
         }
 
         /// <summary>按块名清除整段。支持 name { ... }（同行含内容）与 name 换行 { ... } 两种排版，
-        /// 含嵌套花括号。块名按「行首 + 词边界」锚定，避免误伤 fog_density 之类的键。</summary>
+        /// 含嵌套花括号。块名按「行首 + 词边界」锚定，避免误伤 fog_density 之类的键。
+        /// 逐个块名、逐次取「当前文本的第一个块头」再删——删掉一个块可能让上一行与块后的 '{'
+        /// 拼出新的匹配，所以不能先扫完再统一删，扫描与删除顺序必须保持原样。</summary>
         public static (string text, int count) ClearBlocks(string text, string[] names)
         {
             int count = 0;
             foreach (var name in names)
             {
-                var rx = new Regex(@"^[ \t]*" + Regex.Escape(name) + @"\b[ \t]*(\r?\n[ \t]*)?\{",
-                    RegexOptions.Multiline);
+                var rx = BlockHeaderRegex(name);
                 while (true)
                 {
                     var m = rx.Match(text);

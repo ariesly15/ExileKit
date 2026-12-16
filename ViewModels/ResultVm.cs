@@ -33,6 +33,7 @@ namespace ExileKit.ViewModels
 
         static readonly Brush NeutralBrush = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37));
         static readonly Brush NeutralBrushDark = new SolidColorBrush(Color.FromRgb(0xE9, 0xEB, 0xEF));
+        static readonly Brush NeutralBrushExile = new SolidColorBrush(Color.FromRgb(0xE8, 0xDD, 0xC7));
 
         static bool Dark => Utils.ThemePalette.IsDark;
         static Brush OkNow => Dark ? OkBrushDark : OkBrush;
@@ -41,7 +42,7 @@ namespace ExileKit.ViewModels
         static Brush OkBgNow => Dark ? OkBgDark : OkBg;
         static Brush FailBgNow => Dark ? FailBgDark : FailBg;
         static Brush WarnBgNow => Dark ? WarnBgDark : WarnBg;
-        static Brush NeutralNow => Dark ? NeutralBrushDark : NeutralBrush;
+        static Brush NeutralNow => Utils.ThemePalette.IsExile ? NeutralBrushExile : Dark ? NeutralBrushDark : NeutralBrush;
 
         static readonly Geometry TickGeo = Geometry.Parse("M 1.6 6.4 L 4.6 9.4 L 10.2 2.6");
 

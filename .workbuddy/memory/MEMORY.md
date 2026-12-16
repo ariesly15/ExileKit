@@ -18,7 +18,9 @@
 
 ## 核心模块
 - `Core/PerformancePatches.cs`：五项性能补丁（尸体/粒子/泥人/技能屏蔽/灵体去除），统一"目标态"重建模型，开关/换档/取消都从纯净内容重算
+- 五军保护：内部配置 `LegionProtect`，**默认开启**（`_cfgLegionProtect = true`；显式 `=0`/false 才关），无 UI。军团路径 `league_legion` / `legionleague` / `legionmaraketh` 下粒子封顶「大量」、泥人封顶「低级」；manifest `features.legionprotect` 记上次写回值，切换需点「应用」。粒子/泥人都关闭时不计入待应用。
 - `Core/PatchRules.cs`：小地图、视野、去雾等原有补丁
+- `Core/ClientPathScanner.cs`：启动时后台只读探测客户端目录（Steam 注册表+VDF/清单、WeGame 注册表+固定根目录、卸载注册表、国际服独立默认目录、盘符一层候选），2.5s 超时；候选必须过 `Bundles2\_.index.bin` 校验。去重要在解析后的目录上做，父目录候选会解析成同一个游戏目录。风险确认后由 `ClientPickerDialog` 每次启动列出候选，选择走 `ApplyGameDirectory`。
 - `Core/GameSession.cs`：bundle index 读取、`WriteBack2`、`RestoreAll`、`ListBackupFiles`；支持轻量态 `IsLight`/`FromSnapshot`/`EnsureFull`（懒加载完整索引）
 - `Core/PatchStateProbe.cs`：`--detect` 无窗口状态检测子进程（1466 env / 3 aff / 三项画面增强 + index 指纹），结果写无 BOM JSON
 - `Core/StartupSnapshot.cs`：`exilekit_manifest.json` 的 v2 `snapshot` 节点，存画面增强三项 + 魔物清单 482 行 + BestiaryBytes + env/aff 文件表
@@ -35,6 +37,8 @@
 - 弹窗：宿主 `ShowResult(ok,msg)` / `ShowConfirm(msg, onConfirm)` / `ShowChoice(title,msg, 主文案,onPrimary, 次文案,onSecondary)`，对应 `Views/ResultDialog` + `ViewModels/ResultVm`。三种形态都用同一张卡片，Esc/取消只关闭不执行。
 - `Controls/BeamBorder`：Border 子类，`BeamActive` 驱动边框流光（自绘，别设 IsHitTestVisible=false，会把整卡点死）
 - `Styles/UiKit.xaml` 里的 `TextButton`（文字按钮/链接）、`IconButton`（24x24 图标按钮、内容居中）、`NoticeChip`（胶囊 chip）可直接引用；该文件同时把系统焦点虚线框覆盖成了空模板（全局去点线框）
+- 主题系统：`Utils/ThemePalette.cs` 管五套配色（靛蓝/青碧/紫罗兰/石墨/**流放余烬**），`ThemeId.Exile=4` 配置键 `exile`，深色判定 `IsDark` 含石墨+流放；新增主题语义色必须同步 UiKit 默认画刷、Palette、`Apply()`，并在设置页 `ThemeOptions` 加下拉项。流放主题煤黑 `#17130F` + 氧化铜 `#A9541C` + 羊皮纸 `#E8DDC7`；`IsExile` 分支让魔物染色/结果弹窗中性色/通知信息色走暖调，避免沿用石墨的冷蓝灰。
+- 主页底部「更多」：`MainWindow/MainWindow.Overflow.cs` 的 `OverflowCards` 数组是代码级收纳配置（当前：泥人 / 技能屏蔽 / 灵体去除）。改这里即可调整收进「更多」的卡片；`InitializeOverflow()` 在构造时移卡，`UpdateMoreLabel()` 让链接显示隐藏卡片的待应用数。展开区是**内联平铺**（不用 Popup），`BtnMore_Click` 展开/收起前后保存并恢复 `GraphicsPage.VerticalOffset` 来防跳动，ticket 防连点竞态。折叠箭头必须换 `Path.Data`，不要用 `RotateTransform`。
 
 ## 易踩的坑
 - **1px 描边在 125% 缩放下「看着被截断」= 元素落在小数设备坐标**，描边被劈成两列各半浓度。`UseLayoutRounding` 管不住；要在**布局盒所在的元素**上开 `SnapsToDevicePixels`（开在模板内部 Border 上无效）。ComboBox 样式已统一打开。验证工具：`.workbuddy/probe-snap/`（120 DPI 离屏渲染 + 逐列亮度扫描）。注意 `VisualBrush(window)` 渲染含窗口边框（偏移约 4px），要改成渲染 `win.Content`；透明 Canvas 会被算成黑。

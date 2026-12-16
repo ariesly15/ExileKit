@@ -237,7 +237,7 @@ namespace ExileKit.Core
                 _snapRowSize = s.BestiaryRowSize,
                 _snapToggleOffset = s.BestiaryToggleOffset,
                 BestiaryPath = s.BestiaryPath,
-                BestiaryBytes = Convert.FromBase64String(s.BestiaryBytesBase64),
+                BestiaryBytes = DecodeSnapshotBytes(s.BestiaryBytesBase64),
             };
             g.Rows = new List<BeastRow>(s.Rows.Count);
             foreach (var r in s.Rows)
@@ -254,6 +254,16 @@ namespace ExileKit.Core
                     NameEn = r.NameEn ?? "",
                 });
             return g;
+        }
+
+        /// <summary>快照里的 base64 字节。快照写盘中途崩溃会留下非法 base64，
+        /// 直接 Convert.FromBase64String 会让整个启动流程抛异常；退化成 null（= 没有魔物表，
+        /// 与快照里本就为空的情形一致）让调用方走既有的「缺魔物表」分支。</summary>
+        static byte[] DecodeSnapshotBytes(string b64)
+        {
+            if (string.IsNullOrEmpty(b64)) return null;
+            try { return Convert.FromBase64String(b64); }
+            catch (FormatException) { return null; }
         }
 
         void LoadOodleAndIndex(string gameDir, string indexPath)
@@ -405,16 +415,113 @@ namespace ExileKit.Core
             return i >= 0 ? path[(i + 1)..] : path;
         }
 
-        /// <summary>根据开关映射生成新的 bestiary datc64 字节。
-        /// 轻量态下用快照里保存的行大小/开关列偏移，无需重建 DatTable。</summary>
-        public byte[] NewBestiaryBytes(IEnumerable<KeyValuePair<int, bool>> shownMap)
+        /// <summary>「原本就是红兽」的行号集合——本工具唯一允许改写的行。
+        /// 判定只认随程序发布的野兽资料（Assets/beasts.json 的 beast_type == "red"），
+        /// 不看客户端当前字节：本工具自己写过的补丁会改掉那一列，拿它当基准会把
+        /// 「上次隐藏的结果」当成原版状态，越写越偏；资料是静态的，与补丁无关。
+        /// 黄兽 / 普通行一旦被改，客户端里它们的红黄身份与魔物园工艺就变了，
+        /// 而这一列在客户端里是同一个位，工具没有「只隐藏不影响工艺」的办法，所以一律不碰。
+        /// 结果只取决于每行的 BeastType，而那一列只在 AttachCatalog 里被改写，所以缓存；
+        /// 待应用重算 / 写回预览 / 启动自检都会全表扫一遍重建，不缓存就是每次勾选都重扫。
+        /// 返回的是缓存实例，调用方只读，不要改它。</summary>
+        public IReadOnlySet<int> OriginalRedRows() => _redRows ??= BuildRedRows();
+
+        HashSet<int> _redRows;
+
+        HashSet<int> BuildRedRows()
         {
-            var buf = (byte[])BestiaryBytes.Clone();
+            var set = new HashSet<int>();
+            if (Rows == null) return set;
+            foreach (var r in Rows)
+                if (string.Equals(r.BeastType, "red", StringComparison.OrdinalIgnoreCase))
+                    set.Add(r.Row);
+            return set;
+        }
+
+        /// <summary>把野兽资料挂到行上并让红兽集合缓存失效。
+        /// 必须走这里而不是直接调 BeastsCatalog.Attach：Attach 会改写每行的 BeastType，
+        /// 绕过失效步骤会让 OriginalRedRows 停在挂之前的值——启动快照缺分类时
+        /// 恰好是「挂之前一个红兽都没有」，缓存住就永远写不回任何行。</summary>
+        public void AttachCatalog(Dictionary<string, JsonElement> catalog)
+        {
+            BeastsCatalog.Attach(Rows, catalog);
+            _redRows = null;
+        }
+
+        /// <summary>写回规则的唯一实现：只有 OriginalRedRows 里的行允许改，
+        /// 且只有目标值与当前字节的逻辑值不同才落笔，其余字节原样保留
+        /// （避免把原版字节——可能是 0xFE 之类的非 0/1 值——顺手规范化）。
+        /// dryRun = true 时只统计、不生成新字节（返回 null）。</summary>
+        byte[] ApplyBeastToggles(IEnumerable<KeyValuePair<int, bool>> shownMap,
+                                 out int written, out int skippedNonRed, bool dryRun)
+        {
+            written = 0; skippedNonRed = 0;
+            byte[] src = BestiaryBytes;
+            if (src == null) return null;
+            byte[] buf = dryRun ? null : (byte[])src.Clone();
             int rs = _bestiary != null ? _bestiary.RowSize : _snapRowSize;
             int off3 = _bestiary != null ? _bestiary.ColOffsets[ColToggle] : _snapToggleOffset;
+            var red = OriginalRedRows();
             foreach (var kv in shownMap)
-                buf[4 + kv.Key * rs + off3] = kv.Value ? (byte)1 : (byte)0;
+            {
+                if (!red.Contains(kv.Key)) { skippedNonRed++; continue; }
+                int i = 4 + kv.Key * rs + off3;
+                if (i < 0 || i >= src.Length) continue;
+                if ((src[i] != 0) == kv.Value) continue;   // 逻辑值没变就不碰这个字节
+                written++;
+                if (buf != null) buf[i] = kv.Value ? (byte)1 : (byte)0;
+            }
             return buf;
+        }
+
+        /// <summary>根据开关映射生成新的 bestiary datc64 字节。
+        /// 轻量态下用快照里保存的行大小/开关列偏移，无需重建 DatTable。
+        /// 只改原本就是红兽的行，其余行的字节保持原样。</summary>
+        public byte[] NewBestiaryBytes(IEnumerable<KeyValuePair<int, bool>> shownMap)
+            => ApplyBeastToggles(shownMap, out _, out _, false);
+
+        /// <summary>同上，并回传实际改动的行数与因「不是红兽」而跳过的行数。</summary>
+        public byte[] NewBestiaryBytes(IEnumerable<KeyValuePair<int, bool>> shownMap,
+                                       out int written, out int skippedNonRed)
+            => ApplyBeastToggles(shownMap, out written, out skippedNonRed, false);
+
+        /// <summary>按同一口径数一数会改动多少行（不生成新字节），供待应用判定使用。</summary>
+        public int CountBeastWrites(IEnumerable<KeyValuePair<int, bool>> shownMap)
+        {
+            ApplyBeastToggles(shownMap, out int written, out _, true);
+            return written;
+        }
+
+        /// <summary>当前客户端字节里各行的显示位（true = 显示）。
+        /// 写回计划与预览统计都以它为「客户端现状」，不用 UI 侧的磁盘快照——
+        /// 快照路径下那份快照会被按清单修正，与实际要写的基准字节不一致。</summary>
+        public Dictionary<int, bool> CurrentBeastToggles()
+        {
+            var map = new Dictionary<int, bool>(Rows.Count);
+            byte[] src = BestiaryBytes;
+            int rs = _bestiary != null ? _bestiary.RowSize : _snapRowSize;
+            int off3 = _bestiary != null ? _bestiary.ColOffsets[ColToggle] : _snapToggleOffset;
+            foreach (var r in Rows)
+            {
+                int i = 4 + r.Row * rs + off3;
+                map[r.Row] = src != null && i >= 0 && i < src.Length && src[i] != 0;
+            }
+            return map;
+        }
+
+        /// <summary>启动自检：按当前客户端字节统计写回口径。
+        /// red = 可写红兽行数；redHidden = 其中当前处于隐藏；nonRedShown = 不是红兽却处于显示
+        /// （多半是旧版本「全部恢复显示」写坏的行，本版本不再触碰）。</summary>
+        public (int red, int redHidden, int nonRedShown) BeastBaseline()
+        {
+            var red = OriginalRedRows();
+            int redHidden = 0, nonRedShown = 0;
+            foreach (var kv in CurrentBeastToggles())
+            {
+                if (red.Contains(kv.Key)) { if (!kv.Value) redHidden++; }
+                else if (kv.Value) nonRedShown++;
+            }
+            return (red.Count, redHidden, nonRedShown);
         }
 
         Dictionary<int, bool> ShownMap() =>
@@ -453,7 +560,9 @@ namespace ExileKit.Core
                         .Load(BackupRoot)
                         .MatchesClient(StartupSnapshotStore.ReadClientStamp(GameDir), out _) == false;
                 }
-                catch { _pristineStale = false; }
+                // 清单读不出/已损坏时按「不可信」处理：BackupManifest.Load 现在会对损坏清单抛异常，
+                // 若仍按未过期放行，就会拿一份来历不明的备份当纯净内容写回客户端。
+                catch { _pristineStale = true; }
 
                 if (_pristineStale)
                 {
@@ -573,6 +682,9 @@ namespace ExileKit.Core
             string oldBackup = null;
             bool committed = false;
             var staged = new List<string>();   // 已写好的 .tmp_patch 路径，catch 回滚需要
+            // 正式文件 → 备份相对路径。提交阶段失败时按它把已替换的正式文件从备份回写。
+            var backupRel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var replaced = new ConcurrentBag<string>();   // 提交阶段已成功 Move 覆盖的正式文件
 
             // 第 0 步（forceBackup）：旧备份改名暂存，不删除——失败时还能拿回来
             if (forceBackup) oldBackup = StageOldBackup(bdir);
@@ -592,7 +704,7 @@ namespace ExileKit.Core
                     list.Add((rec, w));
                 }
 
-                // 2. 备份原版文件（备份失败不影响后续，但记 manifest）
+                // 2. 备份原版文件（任一项长度不符即中止写回，不做「尽力而为」）
                 Directory.CreateDirectory(bdir);
                 var manifest = BackupManifest.Load(bdir);
                 // 只在「备份目录确实是空的」时才建立版本基线。已有条目却缺 IndexHash 的
@@ -618,11 +730,36 @@ namespace ExileKit.Core
                     if (Path.IsPathRooted(rel) || rel.StartsWith(".."))
                         rel = "Bundles2/" + Path.GetFileName(src);
                     rel = rel.Replace('\\', '/');
+                    backupRel[src] = rel;
                     string dest = Path.Combine(bdir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    if (File.Exists(dest)) continue;
+                    if (File.Exists(dest))
+                    {
+                        // 已有备份不重采——它才是最初的原版，当前源文件可能已经打过补丁。
+                        // 但要确认它不是上次崩溃留下的半截：与清单登记的长度不符就中止，
+                        // 绝不能拿当前源文件去覆盖一份可能仍然完好的原版备份。
+                        var known = manifest.Entries.FirstOrDefault(e =>
+                            string.Equals(e.Rel, rel, StringComparison.OrdinalIgnoreCase));
+                        if (known != null && new FileInfo(dest).Length != known.Size)
+                            throw new IOException(
+                                $"原版备份已损坏（实际 {new FileInfo(dest).Length} 字节 ≠ 清单登记 {known.Size} 字节）：{dest}" +
+                                "\n为免覆盖掉仅存的原版，已中止写回。" +
+                                "\n请确认客户端未打补丁后，在预览里选择「重建还原点」重新采集原版。");
+                        continue;
+                    }
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                    File.Copy(src, dest);
-                    manifest.Add(rel, new FileInfo(dest).Length);
+                    // 先写 .tmp 再 Move：直接 Copy 到 dest 时断电/磁盘满会留下半截备份，
+                    // 而上面的 File.Exists 跳过逻辑会让它永远不会被重建。
+                    string tmp = dest + ".tmp";
+                    long srcLen = new FileInfo(src).Length;
+                    File.Copy(src, tmp);
+                    long gotLen = new FileInfo(tmp).Length;
+                    if (gotLen != srcLen)
+                    {
+                        try { File.Delete(tmp); } catch { }
+                        throw new IOException($"备份长度不符（源 {srcLen} / 备份 {gotLen}）：{src}");
+                    }
+                    File.Move(tmp, dest, overwrite: true);
+                    manifest.Add(rel, srcLen);
                 }
                 manifest.Save(bdir);
 
@@ -650,6 +787,30 @@ namespace ExileKit.Core
                 // 还原场景的 Factory 依赖备份索引的 2 槽缓存（非线程安全），此时退化为串行。
                 bool hasFactory = writes.Any(w => w.NewBytesFactory != null);
                 int maxPar = hasFactory ? 1 : Math.Min(8, Environment.ProcessorCount);
+                // 并发度再按内存预算收口：每个线程同时持有「压缩字节 + 解压字节 + 重组后字节」，
+                // Tiny_* 包单包峰值可到 570MB+448MB，8 路并行就是数 GB。先用索引里的
+                // uncompressed size 与磁盘上的压缩长度估出最坏单包峰值，反推并发上限，
+                // 免得在 8GB 内存的机器上直接换页甚至被系统杀掉。
+                if (maxPar > 1)
+                {
+                    long worstPeak = 1;
+                    foreach (var bid in byBundle.Keys)
+                    {
+                        var b = Index.Bundles[bid];
+                        long comp = 0;
+                        try { if (b.FilePath != null) comp = new FileInfo(b.FilePath).Length; }
+                        catch { /* 读不到长度就按 0 估，下面的上限仍由 uncompressed size 兜住 */ }
+                        long peak = comp + 2L * Math.Max(0L, b.UncompressedSize);
+                        if (peak > worstPeak) worstPeak = peak;
+                    }
+                    long budget = (long)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes * 0.5);
+                    int memPar = (int)Math.Max(1L, budget / worstPeak);
+                    if (memPar < maxPar)
+                    {
+                        Log.Info($"并发度按内存预算收口 · {maxPar} → {memPar}（最坏单包峰值约 {worstPeak / 1048576}MB）");
+                        maxPar = memPar;
+                    }
+                }
                 var patchEntries = new ConcurrentBag<(int idx, int off, int size)>();
                 var bundleSizes = new ConcurrentBag<(int bid, int size)>();
                 var stagedBag = new ConcurrentBag<string>();
@@ -755,12 +916,18 @@ namespace ExileKit.Core
 
                 // 4. 全部临时文件写成功：原子替换正式文件（同目录 Move，无 Delete 窗口）。
                 //    2.6 万个 Move 串行也要几十秒，各文件互不依赖，可并行。
-                Parallel.ForEach(staged, new ParallelOptions { MaxDegreeOfParallelism = maxPar },
-                    tmp =>
-                    {
-                        string dest = tmp.Substring(0, tmp.Length - ".tmp_patch".Length);
-                        File.Move(tmp, dest, overwrite: true);
-                    });
+                //    索引放最后替换：它描述全部 bundle 的新布局，索引先落地而 bundle 只换一半时，
+                //    回滚要连索引一起还原；放最后则失败时索引仍是原版，只需回写已换的 bundle。
+                var commitOpts = new ParallelOptions { MaxDegreeOfParallelism = maxPar };
+                void Commit(string tmp)
+                {
+                    string dest = tmp.Substring(0, tmp.Length - ".tmp_patch".Length);
+                    File.Move(tmp, dest, overwrite: true);
+                    replaced.Add(dest);
+                }
+                Parallel.ForEach(staged.Where(t => !string.Equals(t, idxTmp, StringComparison.Ordinal)),
+                    commitOpts, Commit);
+                Commit(idxTmp);
                 committed = true;
 
                 // 索引已被我们自己改写：刷新「载入戳」，否则同一会话里的第二次应用
@@ -772,19 +939,45 @@ namespace ExileKit.Core
                     _idxTicks = fiAfter.LastWriteTimeUtc.Ticks;
                 }
 
+                // 魔物表基准同步成本次写入的内容（详见 SyncBestiaryBaseline）
+                SyncBestiaryBaseline(writes);
+
                 // 5. 全部成功后才清理旧备份、失效会话缓存（强制备份后原版内容已变）
                 DiscardOldBackup(oldBackup);
                 return bdir;
             }
             catch
             {
-                // 回滚内存索引：磁盘未提交，内存也必须回到写回前状态。
-                // PatchFileEntryAt / PatchBundleSize 同时还原 raw 字节与对象字段，
-                // 只需重放这次真正改过的项，不必恢复 95MB 的全量快照。
-                foreach (var (idx, off, size) in rollbackFiles)
-                    Index.PatchFileEntryAt(idx, off, size);
-                foreach (var (bid, size) in rollbackBundles)
-                    Index.PatchBundleSize(bid, size);
+                // committed 之后（SyncBestiaryBaseline / DiscardOldBackup）才失败时磁盘已是完整的
+                // 新状态，内存索引也与磁盘一致，此时任何回滚都会把两者改成不一致，必须跳过。
+                if (!committed)
+                {
+                    // 回滚内存索引：磁盘未提交，内存也必须回到写回前状态。
+                    // PatchFileEntryAt / PatchBundleSize 同时还原 raw 字节与对象字段，
+                    // 只需重放这次真正改过的项，不必恢复 95MB 的全量快照。
+                    foreach (var (idx, off, size) in rollbackFiles)
+                        Index.PatchFileEntryAt(idx, off, size);
+                    foreach (var (bid, size) in rollbackBundles)
+                        Index.PatchBundleSize(bid, size);
+
+                    // 提交阶段可能已经替换了一部分正式文件，磁盘已不是「未提交」状态。
+                    // 必须按备份逐个回写，否则客户端停在半新半旧的损坏态——这是本方法
+                    // 唯一真正会损坏客户端的窗口。
+                    foreach (var dest in replaced)
+                    {
+                        if (!backupRel.TryGetValue(dest, out var rel)) continue;
+                        try
+                        {
+                            string from = Path.Combine(bdir, rel.Replace('/', Path.DirectorySeparatorChar));
+                            if (File.Exists(from)) File.Copy(from, dest, overwrite: true);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Warn("提交回滚失败 · " + dest + " · " + ex.Message);
+                        }
+                    }
+                }
+
                 foreach (var tmp in staged)
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
                 // forceBackup 的旧备份复位。原条件是「bdir 不存在」，但备份目录在步骤 2
@@ -810,6 +1003,27 @@ namespace ExileKit.Core
             {
                 // 成功/失败都清两套解压缓存：主索引与备份索引各有 2 槽，每槽可占 200~570MB
                 ClearAllExtractCaches();
+            }
+        }
+
+        /// <summary>写回成功后把内存里的魔物表基准同步成本次写入的内容。
+        /// NewBestiaryBytes 只在基准之上改写「与基准不同」的行，基准若停在写回前，
+        /// 同一会话里第二次应用会把上次已写回的行误判成「无需改动」而漏写。
+        /// 只做等长原地覆盖：_bestiary 仍引用同一份数组，行大小 / 列偏移不受影响。</summary>
+        void SyncBestiaryBaseline(IReadOnlyList<FileWrite> writes)
+        {
+            if (BestiaryBytes == null || string.IsNullOrEmpty(BestiaryPath)) return;
+            foreach (var w in writes)
+            {
+                if (w?.NewBytes == null) continue;
+                if (!string.Equals(w.Path, BestiaryPath, StringComparison.OrdinalIgnoreCase)) continue;
+                if (w.NewBytes.Length != BestiaryBytes.Length)
+                {
+                    Log.Warn($"魔物表基准未同步：写回长度 {w.NewBytes.Length} 与载入长度 {BestiaryBytes.Length} 不一致");
+                    return;
+                }
+                Buffer.BlockCopy(w.NewBytes, 0, BestiaryBytes, 0, BestiaryBytes.Length);
+                return;
             }
         }
 
@@ -963,20 +1177,55 @@ namespace ExileKit.Core
                     "拒绝还原：无法确认原版备份是否适用于当前客户端。\n" + why +
                     "\n请重新应用补丁并在预览里选择「重建还原点」，用当前客户端重建备份后再还原。");
 
-            foreach (var e in manifest.Entries)
+            // 还原集合以清单为准：备份目录里可能混进非本工具写入的野文件，
+            // 按目录枚举还原会把它们一起写回客户端。清单为空（早期版本没写清单）
+            // 时才退回目录枚举，此时没有登记长度可校验，记一条警告。
+            var plan = new List<(string rel, string src, string dest)>();
+            string gameRoot = Path.GetFullPath(gameDir).TrimEnd(Path.DirectorySeparatorChar)
+                              + Path.DirectorySeparatorChar;
+            if (manifest.Entries.Count > 0)
             {
-                string f = Path.Combine(root, e.Rel.Replace('/', Path.DirectorySeparatorChar));
-                if (!File.Exists(f))
-                    throw new FileNotFoundException("备份文件缺失，拒绝还原：" + e.Rel);
+                foreach (var e in manifest.Entries)
+                {
+                    string src = Path.Combine(root, e.Rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (!File.Exists(src))
+                        throw new FileNotFoundException("备份文件缺失，拒绝还原：" + e.Rel);
+                    long got = new FileInfo(src).Length;
+                    if (got != e.Size)
+                        throw new InvalidDataException(
+                            $"备份文件长度与清单不符（实际 {got} ≠ 登记 {e.Size}），拒绝还原：" + e.Rel);
+                    string dest = Path.GetFullPath(
+                        Path.Combine(gameDir, e.Rel.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!dest.StartsWith(gameRoot, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("备份条目路径越出游戏目录，拒绝还原：" + e.Rel);
+                    plan.Add((e.Rel, src, dest));
+                }
+            }
+            else
+            {
+                Log.Warn("备份清单为空（早期版本备份），还原退回按目录枚举，无法校验长度：" + root);
+                foreach (var rel in rels)
+                {
+                    string src = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+                    string dest = Path.GetFullPath(
+                        Path.Combine(gameDir, rel.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!dest.StartsWith(gameRoot, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("备份条目路径越出游戏目录，拒绝还原：" + rel);
+                    plan.Add((rel, src, dest));
+                }
             }
 
+            // 预检全部通过后才开始覆盖：任何一项不过都不动任何文件，
+            // 否则「缺第 50 个文件」会变成「前 49 个已还原、客户端半还原」。
             int n = 0;
-            foreach (var rel in rels)
+            foreach (var (rel, src, dest) in plan)
             {
-                string src = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
-                string dest = Path.Combine(gameDir, rel.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                File.Copy(src, dest, true);
+                // 先写 .tmp 再 Move：直接覆盖 dest 时中途崩溃会留下半截的客户端文件，
+                // 比「没还原」更难恢复。
+                string tmp = dest + ".tmp_restore";
+                File.Copy(src, tmp, true);
+                File.Move(tmp, dest, overwrite: true);
                 n++;
             }
             return n;

@@ -50,17 +50,26 @@ namespace ExileKit.ViewModels
         static readonly Brush GrayTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x2A, 0x2D, 0x36));
         static readonly Brush FirstBornTintDark = new SolidColorBrush(Color.FromArgb(0x8C, 0x1E, 0x34, 0x55));
 
+        // 流放主题专用：石墨那套蓝灰底在煤黑底上会泛冷，整套换成暖棕/血红/焦黄
+        static readonly Brush RedTintExile = new SolidColorBrush(Color.FromArgb(0x8C, 0x6B, 0x2E, 0x25));
+        static readonly Brush YellowTintExile = new SolidColorBrush(Color.FromArgb(0x8C, 0x66, 0x50, 0x1E));
+        static readonly Brush GrayTintExile = new SolidColorBrush(Color.FromArgb(0x8C, 0x32, 0x2A, 0x20));
+        static readonly Brush FirstBornTintExile = new SolidColorBrush(Color.FromArgb(0x8C, 0x24, 0x40, 0x45));
+
         public string TypeLabel => Source.TypeLabel;
         public bool IsFirstBorn => IsFirstBornId(Source.MonsterId);
         /// <summary>初子行名称右侧的小标签。</summary>
         public Visibility FirstBornTag => IsFirstBorn ? Visibility.Visible : Visibility.Collapsed;
         /// <summary>名称单元格背景：初子→淡蓝，红→浅红，黄→淡黄，普通→灰。
         /// 浅色/深色主题各一套，深色下用暗调避免整列发白。</summary>
-        public Brush TintBrush => Utils.ThemePalette.IsDark
-            ? (IsFirstBorn ? FirstBornTintDark : Source.BeastType == "red" ? RedTintDark :
-               Source.BeastType == "yellow" ? YellowTintDark : GrayTintDark)
-            : (IsFirstBorn ? FirstBornTint : Source.BeastType == "red" ? RedTint :
-               Source.BeastType == "yellow" ? YellowTint : GrayTint);
+        public Brush TintBrush => Utils.ThemePalette.IsExile
+            ? (IsFirstBorn ? FirstBornTintExile : Source.BeastType == "red" ? RedTintExile :
+               Source.BeastType == "yellow" ? YellowTintExile : GrayTintExile)
+            : Utils.ThemePalette.IsDark
+                ? (IsFirstBorn ? FirstBornTintDark : Source.BeastType == "red" ? RedTintDark :
+                   Source.BeastType == "yellow" ? YellowTintDark : GrayTintDark)
+                : (IsFirstBorn ? FirstBornTint : Source.BeastType == "red" ? RedTint :
+                   Source.BeastType == "yellow" ? YellowTint : GrayTint);
 
         /// <summary>主题切换后只重发染色通知，避免逐行整表刷新带来的多余重排。</summary>
         public void RefreshTint() =>

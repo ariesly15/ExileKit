@@ -6,8 +6,9 @@ using ExileKit.ViewModels;
 namespace ExileKit.Views
 {
     /// <summary>技能 / 灵体配置弹窗视图。
-    /// 条目、搜索与计数在 <see cref="SkillConfigVm"/>；这里只管 Esc 与整行点击切换勾选（纯视图行为）。</summary>
-    public partial class SkillConfigDialog : UserControl
+    /// 条目、搜索与计数在 <see cref="SkillConfigVm"/>；Esc 由 <see cref="OverlayDialog"/> 接管，
+    /// 这里只管整行点击切换勾选（纯视图行为）。</summary>
+    public partial class SkillConfigDialog : OverlayDialog
     {
         public SkillConfigDialog()
         {
@@ -25,11 +26,10 @@ namespace ExileKit.Views
                 : new Thickness(9, 0, 26, 0);
         }
 
-        void Root_KeyDown(object sender, KeyEventArgs e)
+        protected override bool OnEscape()
         {
-            if (e.Key != Key.Escape) return;
             Vm?.CancelCommand.Execute(null);
-            e.Handled = true;
+            return true;
         }
 
         /// <summary>点击整行切换勾选（CheckBox 本身 IsHitTestVisible=false，避免与行点击重复触发）。</summary>

@@ -80,6 +80,9 @@ namespace ExileKit
         // GameDir 默认为空：首次启动不预填，用户在菜单里选择后才写入 config.ini
         string _cfgGameDir = "";
 
+        // 启动即后台扫描客户端路径；风险声明确认时结果通常已经就绪
+        Task<List<ClientPathCandidate>> _clientScanTask;
+
         // 市集搜索链接模板：{q}=URL 编码的完整查询 JSON，{name}=URL 编码的野兽英文名
         // 国际服（poe.com 网页市集）
         string _cfgMarketUrl = "https://www.pathofexile.com/trade/search/Allflame?q={q}";
@@ -96,6 +99,12 @@ namespace ExileKit
         string _cfgCnLeague = "永久";         // 查询用联赛（永久 / 赛季）
 
         double _cfgDivineRate = 800;          // 1 神圣石 = N 混沌石（仅用于折算统计）
+
+        double _cfgChromaRate = 0;            // 1 幻色石 = N 混沌石（设置页展示，随物价接口更新）
+
+        // 五军保护：config.ini 里的内部开关（界面不显示），军团资源按封顶档位处理。
+        // 默认开启；只有显式写 LegionProtect=0（或 false）才关闭。
+        bool _cfgLegionProtect = true;
 
         string _cnSess = "";                  // 内存中的明文凭证
 
@@ -183,6 +192,7 @@ namespace ExileKit
         bool _manFileExists;
 
         int _manParticleLevel, _manMudLevel;
+        bool _manLegionProtect;   // 上次写回时五军保护是否开启（manifest features.legionprotect）
 
         string _manIndexHash = "";
 
@@ -202,6 +212,7 @@ namespace ExileKit
             _manNoCorpse = _manSkillBlock = _manSpectre = false;
             _manBossProtect = true;
             _manParticleLevel = _manMudLevel = 0;
+            _manLegionProtect = false;
             _manIndexHash = "";
             _manBeastShow = false;
             _manFileExists = false;
@@ -212,13 +223,13 @@ namespace ExileKit
         void OnShownChanged()
         {
             QueuePendingRefresh();
-            UpdateShowHeader();
-            UpdateBeastCountText();
+            QueueShownDerivedRefresh();
         }
 
         public MainWindow()
         {
             InitializeComponent();
+            InitializeOverflow(); // 按代码级配置把指定卡片收进「更多」
             // 释放设置弹窗：视图模型由宿主创建（保存 / 取消 / 坐标预览都要窗口级能力）
             _releaseVm = new ReleaseSettingsVm(ApplyReleaseSettings, CloseReleaseSettings, ToggleCoordinatePreview);
             ReleaseView.DataContext = _releaseVm;
@@ -241,7 +252,11 @@ namespace ExileKit
             {
                 RiskOverlay.Visibility = Visibility.Collapsed;
                 Log.Info("用户已确认启动风险声明");
+                _ = ShowClientPickerAsync();
             };
+            ClientPickerView.Confirmed += OnClientPathConfirmed;
+            ClientPickerView.ManualRequested += OnClientPathManual;
+            ClientPickerView.Cancelled += () => ClientPickerOverlay.Visibility = Visibility.Collapsed;
             // 魔物配置弹窗：表格自己管滚动条 / 浮层 / 列宽，宿主只接数据与业务回调
             BeastConfigView.FilterChanged += OnFilterChanged;
             BeastConfigView.DisplayOptsChanged += ApplyDisplayOpts;
@@ -260,6 +275,8 @@ namespace ExileKit
             LoadConfig();
             InitThemeCombo(); // 回显已保存的主题选中态（LoadConfig 已应用主题画刷）
             SaveConfig(); // 默认值落盘（首次启动即生成带默认配置的 config.ini）
+            _ = RefreshCnRatesAsync(); // 启动查一次国服汇率（神圣石 / 幻色石 → 混沌石）
+            _clientScanTask = ClientPathScanner.ScanAsync(_cfgGameDir); // 后台扫描，不阻塞风险确认
             BeastVm.ShownChanged += OnShownChanged;
             BtnApplyTop.Content = "应用";
             SetBusy(false); // 初始：未加载 → 价格输入框/按钮全部禁用
@@ -270,13 +287,17 @@ namespace ExileKit
                 _releaseRunning = false;
                 BeastVm.ShownChanged -= OnShownChanged;   // 静态事件不退订会持有窗口实例
                 _releaseCts?.Cancel();   // 由 StartRelease 的 finally 负责 Dispose
+                CancelSkillVerify();     // 窗口关闭后索引扫描还在跑就纯属白烧 CPU
+                FlushConfig();           // 防抖窗口里还没落盘的配置必须写出去，否则用户设置丢失
                 _hotkeyPoll?.Stop();
                 BeastConfigView.ClosePopups();
                 CloseCoordinatePreview();
                 CloseTopNotice();
                 RemoveTray();
             };
-            _ = LoadAsync();   // 资料库在 LoadAsync 内统一 await，避免双管线竞态
+            // 客户端目录选择弹窗确认后再加载：避免按旧配置先加载一遍、确认后又重载一次。
+            // 弹窗无取消入口：必须选择候选或手动指定目录后才能进入主界面。
+            ShowEmptyHint("尚未加载数据。\n请在弹窗中选择流放之路客户端目录（或手动指定）后开始。");
             // 窗口移动时收起下拉（Popup 跟随 PlacementTarget 会漂移）
             LocationChanged += (s, e) => BeastConfigView.CloseNameFilter();
             _uiReady = true;
@@ -284,29 +305,11 @@ namespace ExileKit
         }
 
         // ---------- 事件 ----------
-        /// <summary>「加载游戏目录」：弹出文件夹选择，保存所选路径并解析。</summary>
-        private async void BtnLoad_Click(object sender, RoutedEventArgs e)
+        /// <summary>设置页入口：重新扫描并弹出目录选择（也支持手动指定）。</summary>
+        private void BtnChooseDir_Click(object sender, RoutedEventArgs e)
         {
-            var dlg = new OpenFolderDialog
-            {
-                Title = "选择流放之路安装目录",
-            };
-            if (dlg.ShowDialog(this) != true) return;
-
-            string gameDir = ResolveGameDir(dlg.FolderName);
-            if (gameDir == null)
-            {
-                Log.Warn("所选目录无 Bundles2\\_.index.bin: " + dlg.FolderName);
-                MessageBox.Show(this,
-                    "所选目录（含一级子目录）下没有 Bundles2\\_.index.bin。\n请选择流放之路安装目录，例如 F:\\WeGameApps\\流放之路。",
-                    "未找到游戏数据", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            Log.Info($"选择游戏目录: {gameDir}");
-            _cfgGameDir = gameDir;
-            SaveConfig();
-            await LoadAsync(gameDir);
+            _clientScanTask = Core.ClientPathScanner.ScanAsync(_cfgGameDir);
+            _ = ShowClientPickerAsync(allowCancel: true);
         }
 
         /// <summary>手动重新检测：丢弃启动快照，完整解析客户端并重建快照。

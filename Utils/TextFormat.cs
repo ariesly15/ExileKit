@@ -8,6 +8,16 @@ namespace ExileKit.Utils
     /// <summary>纯格式化 / 解析工具（无状态，不依赖窗口实例）。</summary>
     public static class TextFormat
     {
+        /// <summary>目录路径归一化：统一反斜杠、去尾部斜杠，供跨来源路径比较。
+        /// config.ini / 注册表 / 扫描器可能分别给出正斜杠或反斜杠，不归一化会误判成不同目录。</summary>
+        public static string NormalizeDir(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return "";
+            string p = dir.Trim().Replace('/', '\\');
+            try { p = Path.GetFullPath(p); } catch { }
+            return p.Length > 3 ? p.TrimEnd('\\', '/') : p;
+        }
+
         /// <summary>允许选到上一层目录（如 WeGameApps），自动向下找一级。</summary>
         public static string ResolveGameDir(string dir)
         {

@@ -78,7 +78,6 @@ namespace ExileKit
             ToolbarEnabled = !busy && _session != null;
             RefreshPendingUi();
             if (busy) BusyText.Text = string.IsNullOrEmpty(msg) ? "加载中..." : msg;
-            MiLoad.IsEnabled = !busy;
             MiRestore.IsEnabled = !busy;
         }
 

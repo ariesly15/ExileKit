@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -81,7 +82,7 @@ namespace ExileKit.Core
         static string BodyPath(string exeDir) => Path.Combine(CacheDir(exeDir), "ninja_beast.json");
         static string MetaPath(string exeDir) => Path.Combine(CacheDir(exeDir), "ninja_beast.meta.json");
 
-        static Meta LoadMeta(string path)
+        static Meta? LoadMeta(string path)
         {
             try
             {
@@ -93,7 +94,23 @@ namespace ExileKit.Core
 
         static void SaveMeta(string path, Meta m)
         {
-            try { File.WriteAllText(path, JsonSerializer.Serialize(m)); } catch { }
+            try { WriteAtomic(path, JsonSerializer.Serialize(m)); } catch { }
+        }
+
+        /// <summary>先写临时文件再整体替换：直接 WriteAllText 到目标路径时中途崩溃会留下半截文件，
+        /// 之后读回会解析失败（价格表/元数据都是这个模式）。</summary>
+        static void WriteAtomic(string path, string content)
+        {
+            string tmp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, content);
+                File.Move(tmp, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(tmp)) { try { File.Delete(tmp); } catch { } }
+            }
         }
 
         /// <summary>取当前经济联赛列表（第一个为当前赛季）。</summary>
@@ -105,8 +122,8 @@ namespace ExileKit.Core
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;
             foreach (var e in doc.RootElement.EnumerateArray())
             {
-                string id = e.TryGetProperty("id", out var i) ? i.GetString() : null;
-                string name = e.TryGetProperty("name", out var n) ? n.GetString() : null;
+                string? id = e.TryGetProperty("id", out var i) ? i.GetString() : null;
+                string? name = e.TryGetProperty("name", out var n) ? n.GetString() : null;
                 if (!string.IsNullOrWhiteSpace(id)) list.Add((id, name ?? id));
             }
             return list;
@@ -123,12 +140,12 @@ namespace ExileKit.Core
             string bodyPath = BodyPath(exeDir);
 
             // 1) 决定联赛
-            string lg = league?.Trim();
+            string lg = league?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(lg))
             {
                 bool metaUsable = meta != null && !string.IsNullOrWhiteSpace(meta.League)
                                   && DateTime.UtcNow - meta.FetchedAt < TimeSpan.FromDays(7);
-                if (metaUsable) lg = meta.League;
+                if (metaUsable) lg = meta!.League;
                 else
                 {
                     var leagues = await FetchLeaguesAsync();
@@ -139,7 +156,7 @@ namespace ExileKit.Core
             bool cacheUsable = meta != null && meta.League == lg && File.Exists(bodyPath);
 
             // 2) 缓存还新鲜：直接读盘，不打扰官方
-            if (!force && cacheUsable && DateTime.UtcNow - meta.FetchedAt < CacheTtl)
+            if (!force && cacheUsable && meta != null && DateTime.UtcNow - meta.FetchedAt < CacheTtl)
             {
                 return new Result
                 {
@@ -155,11 +172,11 @@ namespace ExileKit.Core
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                if (cacheUsable && !string.IsNullOrEmpty(meta.ETag))
+                if (cacheUsable && meta != null && !string.IsNullOrEmpty(meta.ETag))
                     req.Headers.TryAddWithoutValidation("If-None-Match", meta.ETag);
 
                 using var resp = await Http.SendAsync(req);
-                if (resp.StatusCode == HttpStatusCode.NotModified && cacheUsable)
+                if (resp.StatusCode == HttpStatusCode.NotModified && cacheUsable && meta != null)
                 {
                     meta.FetchedAt = DateTime.UtcNow;
                     SaveMeta(MetaPath(exeDir), meta);
@@ -178,7 +195,7 @@ namespace ExileKit.Core
                 if (prices.Count == 0)
                     throw new InvalidOperationException("接口返回的野兽条目为空");
 
-                File.WriteAllText(bodyPath, body);
+                WriteAtomic(bodyPath, body);
                 // 注意：poe.ninja 的 ETag 是不带引号的弱校验值（W/xxx），.NET 强类型解析会失败，必须读原始头
                 string etag = "";
                 if (resp.Headers.TryGetValues("ETag", out var vals))
@@ -195,12 +212,27 @@ namespace ExileKit.Core
             catch (Exception ex)
             {
                 // 有缓存就降级用缓存，别让界面没价
-                if (cacheUsable)
+                if (cacheUsable && meta != null)
                 {
+                    // 缓存可能是上次崩溃留下的半截文件：解析失败不能再往外抛（会直接把界面打崩），
+                    // 降级成空价格 + 警告
+                    Dictionary<string, NinjaBeastPrice> cached;
+                    try { cached = Parse(File.ReadAllText(bodyPath)); }
+                    catch (Exception parseEx)
+                    {
+                        return new Result
+                        {
+                            League = lg,
+                            Prices = [],
+                            FromCache = true,
+                            FetchedAt = meta.FetchedAt,
+                            Warning = ex.Message + "；本地缓存已损坏：" + parseEx.Message,
+                        };
+                    }
                     return new Result
                     {
                         League = lg,
-                        Prices = Parse(File.ReadAllText(bodyPath)),
+                        Prices = cached,
                         FromCache = true,
                         FetchedAt = meta.FetchedAt,
                         Warning = ex.Message,
@@ -217,7 +249,7 @@ namespace ExileKit.Core
             if (!doc.RootElement.TryGetProperty("lines", out var lines)) return dict;
             foreach (var l in lines.EnumerateArray())
             {
-                string name = l.TryGetProperty("name", out var n) ? n.GetString() : null;
+                string? name = l.TryGetProperty("name", out var n) ? n.GetString() : null;
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 var p = new NinjaBeastPrice { NameEn = name };
                 if (l.TryGetProperty("chaosValue", out var cv) && cv.ValueKind == JsonValueKind.Number) p.Chaos = cv.GetDouble();

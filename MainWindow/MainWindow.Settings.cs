@@ -82,11 +82,10 @@ namespace ExileKit
             BtnSessHelp.ToolTip = open ? "收起获取步骤" : "展开获取步骤";
         }
 
-        /// <summary>把联赛 / 汇率两个输入读进配置（无效值忽略）。</summary>
+        /// <summary>把联赛读进配置（无效值忽略）。</summary>
         void ReadQuerySettings()
         {
             if (CboLeague?.SelectedItem is string lg && !string.IsNullOrWhiteSpace(lg)) _cfgCnLeague = lg;
-            if (double.TryParse(RateBox?.Text?.Trim(), out var r) && r > 0) _cfgDivineRate = r;
         }
 
         void BtnSaveSess_Click(object sender, RoutedEventArgs e)
@@ -100,10 +99,10 @@ namespace ExileKit
             ReadQuerySettings();
             SaveConfig();
             UpdateSessState();
-            Log.Info($"设置已保存 · POESESSID 长度 {_cnSess.Length} · 联赛 {_cfgCnLeague} · 汇率 {_cfgDivineRate}");
+            Log.Info($"设置已保存 · POESESSID 长度 {_cnSess.Length} · 联赛 {_cfgCnLeague} · 汇率 1神圣={_cfgDivineRate} 1换色={_cfgChromaRate}");
             ShowResult(true, string.IsNullOrEmpty(_cnSess)
-                ? $"已保存设置（POESESSID 为空，暂时无法查询国服价格）。联赛「{_cfgCnLeague}」，1D = {_cfgDivineRate:0.#}C。"
-                : $"已保存：联赛「{_cfgCnLeague}」，1D = {_cfgDivineRate:0.#}C。POESESSID 已加密存到本机 config.ini。");
+                ? $"已保存设置（POESESSID 为空，暂时无法查询国服价格）。联赛「{_cfgCnLeague}」，1神圣={_cfgDivineRate:0.##}C，1换色={_cfgChromaRate:0.##}C。"
+                : $"已保存：联赛「{_cfgCnLeague}」，1神圣={_cfgDivineRate:0.##}C，1换色={_cfgChromaRate:0.##}C。POESESSID 已加密存到本机 config.ini。");
         }
 
         void BtnClearSess_Click(object sender, RoutedEventArgs e)
@@ -134,7 +133,7 @@ namespace ExileKit
             {
                 string lg = (CboLeague?.SelectedItem as string) ?? _cfgCnLeague;
                 Log.Info($"测试国服市集连接 · league={lg}");
-                var res = await CnTrade.QueryAsync(lg, "深海鸣蛙", sess, _cfgDivineRate, 1);
+                var res = await CnTrade.QueryAsync(lg, "深海鸣蛙", sess, _cfgDivineRate, _cfgChromaRate, 1);
                 if (!res.Ok)
                 {
                     Log.Warn("测试连接失败 · " + res.Error);
@@ -175,7 +174,11 @@ namespace ExileKit
                 string picked = (string)CboLeague.SelectedItem;
                 bool changed = !string.Equals(picked, _cfgCnLeague, StringComparison.Ordinal);
                 _cfgCnLeague = picked;
-                if (changed) SaveConfig();   // 配置联赛被过滤掉时回退到永久，需落盘避免重启回退
+                if (changed)
+                {
+                    SaveConfig();   // 配置联赛被过滤掉时回退到永久，需落盘避免重启回退
+                    _ = RefreshCnRatesAsync();   // 联赛回退后重新查询对应区服物价
+                }
                 Log.Info("国服联赛列表 · " + string.Join(" / ", list));
             }
             catch (Exception ex)
@@ -194,18 +197,67 @@ namespace ExileKit
             if (_leagueLoading) return;   // 列表填充中，不当作人工修改
             if (CboLeague.SelectedItem is string lg && !string.IsNullOrWhiteSpace(lg))
             {
+                bool changed = !string.Equals(lg, _cfgCnLeague, StringComparison.Ordinal);
                 _cfgCnLeague = lg;
                 SaveConfig();
+                if (changed) _ = RefreshCnRatesAsync();   // 永久 / 赛季切换 → 重新查询汇率
             }
         }
 
-        void RateBox_LostFocus(object sender, RoutedEventArgs e)
+        // ================= 设置页：国服汇率（启动与切换联赛时自动查询） =================
+
+        int _cnRateGen;
+        string _cnRateUpdatedAt = "";
+
+        /// <summary>1 神圣石 / 1 幻色石 → 混沌石。数据源 poecurrency.top，按联赛区分永久区 / 当前赛季。</summary>
+        async Task RefreshCnRatesAsync()
         {
-            if (double.TryParse(RateBox.Text?.Trim(), out var r) && r > 0 && Math.Abs(r - _cfgDivineRate) > 0.001)
+            int gen = ++_cnRateGen;
+            string league = _cfgCnLeague;
+            if (RateInfoText != null) RateInfoText.Text = "正在查询汇率…";
+            var sw = Stopwatch.StartNew();
+            try
             {
-                _cfgDivineRate = r;
+                var res = await CnPrices.FetchRatesAsync(league);
+                if (gen != _cnRateGen) return;
+                sw.Stop();
+                if (!res.Ok)
+                {
+                    Log.Warn($"国服汇率查询失败 · league={league} · {res.Error}");
+                    UpdateRateUi("查询失败，沿用上次结果");
+                    return;
+                }
+                _cfgDivineRate = res.DivineChaos;
+                _cfgChromaRate = res.ChromaticChaos;
+                _cnRateUpdatedAt = res.UpdatedAt;
                 SaveConfig();
+                UpdateRateUi();
+                Log.Info($"国服汇率已更新 · league={league} · season={(res.Season.Length == 0 ? "当前赛季" : res.Season)} · " +
+                         $"1神圣={res.DivineChaos:0.##}C · 1换色={res.ChromaticChaos:0.##}C · 数据时间 {res.UpdatedAt} · {sw.ElapsedMilliseconds}ms");
             }
+            catch (Exception ex)
+            {
+                if (gen != _cnRateGen) return;
+                Log.Warn("国服汇率查询异常: " + ex.Message);
+                UpdateRateUi("查询失败，沿用上次结果");
+            }
+        }
+
+        static string FormatRate(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+        /// <summary>刷新设置页汇率行；note 非空时追加到悬停说明（如查询失败）。</summary>
+        void UpdateRateUi(string note = "")
+        {
+            if (RateInfoText == null) return;
+            string d = _cfgDivineRate > 0 ? FormatRate(_cfgDivineRate) : "—";
+            string c = _cfgChromaRate > 0 ? FormatRate(_cfgChromaRate) : "—";
+            string x = _cfgDivineRate > 0 && _cfgChromaRate > 0
+                ? FormatRate(_cfgDivineRate / _cfgChromaRate) : "—";
+            RateInfoText.Text = $"1 神圣 = {d} 混沌={x} 换色，1 换色 = {c} 混沌";
+            string tip = "国服物价（poecurrency.top）：1 神圣石 / 1 幻色石折合多少混沌石；启动与切换联赛时自动查询";
+            if (!string.IsNullOrEmpty(note)) tip += "\n" + note;
+            else if (!string.IsNullOrEmpty(_cnRateUpdatedAt)) tip += "\n数据时间：" + _cnRateUpdatedAt;
+            RateInfoText.ToolTip = tip;
         }
 
         // ================= 设置页：外观主题 =================
@@ -225,6 +277,7 @@ namespace ExileKit
             new() { Id = "teal",     Name = "青碧 · 沉稳", Swatch = "#0D9488", SwatchStroke = "#0F766E" },
             new() { Id = "violet",   Name = "紫罗兰 · 质感", Swatch = "#7C3AED", SwatchStroke = "#6D28D9" },
             new() { Id = "graphite", Name = "石墨 · 深色", Swatch = "#3B82F6", SwatchStroke = "#27282C" },
+            new() { Id = "exile",    Name = "流放 · 余烬", Swatch = "#A9541C", SwatchStroke = "#8F4313" },
         };
 
         /// <summary>初始化主题下拉框并回显已保存的主题（LoadConfig 已应用画刷）。</summary>

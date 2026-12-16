@@ -59,6 +59,7 @@ namespace ExileKit
                         case "poesessid": _cfgSessEnc = val; break;
                         case "cnleague" when !string.IsNullOrWhiteSpace(val): _cfgCnLeague = val; break;
                         case "divinerate" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var dr) && dr > 0: _cfgDivineRate = dr; break;
+                        case "chromarate" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var cr) && cr > 0: _cfgChromaRate = cr; break;
                         case "minimapcolor" when !string.IsNullOrWhiteSpace(val): _cfgMinimapColor = val; break;
                         case "theme": ThemePalette.Apply(ThemePalette.FromConfig(val)); break;
                         case "releasehoverx" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var rhx) && rhx >= 0 && rhx <= 100: _cfgReleaseHoverX = rhx; break;
@@ -82,6 +83,8 @@ namespace ExileKit
                         case "nocorpse": _uiNoCorpse = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "particlelevel" when int.TryParse(val, out var pl) && pl >= 0 && pl <= 3: _uiParticleLevel = pl; break;
                         case "mudlevel" when int.TryParse(val, out var ml) && ml >= 0 && ml <= 3: _uiMudLevel = ml; break;
+                        // 内部开关：五军保护（不显示在界面，改 config.ini 后点「应用」生效）
+                        case "legionprotect": _cfgLegionProtect = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "skillblock": _uiSkillBlock = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "spectreblock": _uiSpectre = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "bossprotect": _uiBossProtect = !(val == "0" || val.Equals("false", StringComparison.OrdinalIgnoreCase)); break;
@@ -111,7 +114,7 @@ namespace ExileKit
                 PwdSess.Password = _cnSess;
                 TxtSess.Text = _cnSess;
             }
-            if (RateBox != null) RateBox.Text = _cfgDivineRate.ToString("0.##");
+            if (RateInfoText != null) UpdateRateUi();
             if (CboLeague != null && CboLeague.Items.Count == 0)
             {
                 CboLeague.Items.Add(_cfgCnLeague);
@@ -156,7 +159,7 @@ namespace ExileKit
         void MarkPerfChanged()
         {
             if (_loadingPerf) return;
-            SaveConfig();
+            SaveConfigDeferred();
             QueuePendingRefresh();
         }
 
@@ -172,6 +175,7 @@ namespace ExileKit
             _manNoCorpse = _manSkillBlock = _manSpectre = false;
             _manBossProtect = true;
             _manParticleLevel = _manMudLevel = 0;
+            _manLegionProtect = false;
             _manSkills = new HashSet<string>(); _manSpectres = new HashSet<string>();
             _manIndexHash = "";
             _manBeastShow = false;
@@ -195,6 +199,7 @@ namespace ExileKit
                             case "nocorpse": _manNoCorpse = f.Value.ValueKind == JsonValueKind.True; break;
                             case "particlelevel": _manParticleLevel = f.Value.ValueKind == JsonValueKind.Number ? f.Value.GetInt32() : 0; break;
                             case "mudlevel": _manMudLevel = f.Value.ValueKind == JsonValueKind.Number ? f.Value.GetInt32() : 0; break;
+                            case "legionprotect": _manLegionProtect = f.Value.ValueKind == JsonValueKind.True; break;
                             case "skillblock": _manSkillBlock = f.Value.ValueKind == JsonValueKind.True; break;
                             case "spectreblock": _manSpectre = f.Value.ValueKind == JsonValueKind.True; break;
                             case "beastshow": _manBeastShow = f.Value.ValueKind == JsonValueKind.True; break;
@@ -204,7 +209,7 @@ namespace ExileKit
                         }
                     }
                 }
-                Log.Info($"补丁清单已读 · 尸体={_manNoCorpse} 粒子={_manParticleLevel} 泥人={_manMudLevel} 技能={_manSkillBlock} 灵体={_manSpectre} 魔物={_manBeastShow}");
+                Log.Info($"补丁清单已读 · 尸体={_manNoCorpse} 粒子={_manParticleLevel} 泥人={_manMudLevel} 五军保护={_manLegionProtect} 技能={_manSkillBlock} 灵体={_manSpectre} 魔物={_manBeastShow}");
                 // 客户端指纹与清单不符 = 上次写回的内容已被覆盖（游戏更新 / 其它工具改过客户端）。
                 // 轻量态也能判定：清单指纹与启动快照指纹都在内存里，零成本。
                 // 此时五项性能补丁在客户端里已经不存在，界面必须跟着归零，否则会出现
@@ -239,6 +244,7 @@ namespace ExileKit
 
             _manNoCorpse = _manSkillBlock = _manSpectre = false;
             _manParticleLevel = _manMudLevel = 0;
+            _manLegionProtect = false;   // config 里的用户偏好保留，只把「上次写回」基准归零
             _manBeastShow = false;
             _manBossProtect = true;
 
@@ -306,6 +312,7 @@ namespace ExileKit
                     ["nocorpse"] = _uiNoCorpse,
                     ["particlelevel"] = _uiParticleLevel,
                     ["mudlevel"] = _uiMudLevel,
+                    ["legionprotect"] = _cfgLegionProtect,
                     ["skillblock"] = _uiSkillBlock,
                     ["spectreblock"] = _uiSpectre,
                     ["beastshow"] = _uiBeastShow,
@@ -334,6 +341,7 @@ namespace ExileKit
                     new UTF8Encoding(false));
                 File.Move(tmp, mp, overwrite: true);
                 _manNoCorpse = _uiNoCorpse; _manParticleLevel = _uiParticleLevel; _manMudLevel = _uiMudLevel;
+                _manLegionProtect = _cfgLegionProtect;
                 _manSkillBlock = _uiSkillBlock; _manSpectre = _uiSpectre; _manBossProtect = _uiBossProtect;
                 _manBeastShow = _uiBeastShow; _manFileExists = true;
                 _manSkills = new HashSet<string>(_selectedSkills); _manSpectres = new HashSet<string>(_selectedSpectres);
@@ -350,7 +358,38 @@ namespace ExileKit
             Raise(nameof(DisplayPrefsBadge));
         }
 
+        DispatcherTimer _cfgSaveTimer;
+
+        /// <summary>立即落盘。用于用户明确点了「保存」这类不能延迟的场合。</summary>
         void SaveConfig()
+        {
+            _cfgSaveTimer?.Stop();   // 已有最新状态要写，防抖那一发不必再重复一次
+            WriteConfig();
+        }
+
+        /// <summary>合并连续的隐式改动（连拨几个开关、换颜色芯片）：每次都同步写盘会在 UI 线程上
+        /// 反复落盘。停止改动 500ms 后写一次；窗口关闭时由 FlushConfig 冲刷，不会丢配置。</summary>
+        void SaveConfigDeferred()
+        {
+            if (_exeDir == null) return;
+            if (_cfgSaveTimer == null)
+            {
+                _cfgSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                _cfgSaveTimer.Tick += (s, e) => { _cfgSaveTimer.Stop(); WriteConfig(); };
+            }
+            _cfgSaveTimer.Stop();
+            _cfgSaveTimer.Start();
+        }
+
+        /// <summary>窗口关闭前把还停在防抖窗口里的配置写出去。</summary>
+        void FlushConfig()
+        {
+            if (_cfgSaveTimer == null || !_cfgSaveTimer.IsEnabled) return;
+            _cfgSaveTimer.Stop();
+            WriteConfig();
+        }
+
+        void WriteConfig()
         {
             if (_exeDir == null) return; // XAML 初始化触发 SelectionChanged 时 exe 目录尚未赋值
             try
@@ -364,7 +403,8 @@ namespace ExileKit
                     "MarketCnUrl=" + _cfgMarketCnUrl,
                     "IntlLeague=" + _cfgIntlLeague,
                     "CnLeague=" + _cfgCnLeague,
-                    "DivineRate=" + _cfgDivineRate.ToString("0.##"),
+                    "DivineRate=" + _cfgDivineRate.ToString("0.##", CultureInfo.InvariantCulture),
+                    "ChromaRate=" + _cfgChromaRate.ToString("0.##", CultureInfo.InvariantCulture),
                     "MinimapColor=" + _uiMinimapColor,
                     "Theme=" + ThemePalette.ToConfig(ThemePalette.Current),
                     "ReleaseHoverX=" + _cfgReleaseHoverX.ToString("0.#", CultureInfo.InvariantCulture),
@@ -388,6 +428,7 @@ namespace ExileKit
                     "NoCorpse=" + (_uiNoCorpse ? "1" : "0"),
                     "ParticleLevel=" + _uiParticleLevel,
                     "MudLevel=" + _uiMudLevel,
+                    "LegionProtect=" + (_cfgLegionProtect ? "1" : "0"),
                     "SkillBlock=" + (_uiSkillBlock ? "1" : "0"),
                     "SpectreBlock=" + (_uiSpectre ? "1" : "0"),
                     "BossProtect=" + (_uiBossProtect ? "1" : "0"),

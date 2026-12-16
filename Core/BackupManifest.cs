@@ -39,22 +39,54 @@ namespace ExileKit.Core
 
         public static string PathOf(string backupRoot) => Path.Combine(backupRoot, FileName);
 
+        /// <summary>读取清单。清单文件不存在 = 首次备份，返回空实例；
+        /// 文件存在但读不出/解析失败必须抛 InvalidDataException——静默退化成空清单会被
+        /// WriteBack2 的「空即首次」判断当成首次备份，把已打过补丁的索引盖章成原版基线，
+        /// 之后放行跨版本污染。宁可中止操作让用户重建还原点。</summary>
         public static BackupManifest Load(string backupRoot)
         {
-            try
+            string p = PathOf(backupRoot);
+            if (!File.Exists(p)) return new BackupManifest();
+
+            string json;
+            try { json = File.ReadAllText(p); }
+            catch (Exception ex)
             {
-                string p = PathOf(backupRoot);
-                if (!File.Exists(p)) return new BackupManifest();
-                return JsonSerializer.Deserialize<BackupManifest>(File.ReadAllText(p)) ?? new BackupManifest();
+                throw new InvalidDataException("原版备份清单无法读取：" + p + "\n" + ex.Message, ex);
             }
-            catch { return new BackupManifest(); }
+
+            BackupManifest m = null;
+            try { m = JsonSerializer.Deserialize<BackupManifest>(json); }
+            catch (JsonException) { }
+
+            if (m == null)
+                throw new InvalidDataException(
+                    "原版备份清单已损坏：" + p +
+                    "\n无法确认备份里哪些文件是原版，已中止操作。" +
+                    "\n请重新应用补丁，并在提示里选择「重建备份并写回」，用当前客户端重新采集原版。");
+
+            m.Entries ??= [];
+            return m;
         }
 
+        /// <summary>原子落盘：先写 .tmp 再 Move 覆盖。直接 WriteAllText 覆盖时若中途崩溃，
+        /// 会留下半截清单，而 Load 现在会因解析失败中止写回——那就把一次崩溃变成
+        /// 「备份目录还在却再也无法写回」，比留旧清单糟糕得多。</summary>
         public void Save(string backupRoot)
         {
             Directory.CreateDirectory(backupRoot);
-            File.WriteAllText(PathOf(backupRoot),
-                JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            string p = PathOf(backupRoot);
+            string tmp = p + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, p, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { }
+                throw;
+            }
         }
 
         public bool Has(string rel) =>

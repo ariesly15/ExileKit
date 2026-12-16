@@ -29,21 +29,27 @@ namespace ExileKit.Core
             catch { return new PatchStore(); }
         }
 
+        /// <summary>原子落盘：先写 .tmp 再 Move 覆盖。直接覆盖时中途崩溃会留下半截 JSON，
+        /// Load 会吞掉解析异常退化成空存档，用户此前采集的纯净内容就永久丢了。</summary>
         public void Save()
         {
+            string tmp = StorePath + ".tmp";
             try
             {
-                File.WriteAllText(StorePath, JsonSerializer.Serialize(this,
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this,
                     new JsonSerializerOptions { WriteIndented = false }));
+                File.Move(tmp, StorePath, overwrite: true);
             }
             catch { /* 存档失败只影响预览与还原，不打断写回 */ }
+            finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
         }
 
         /// <summary>存档是否适用于当前客户端。目录相同还不够：index 指纹不一致说明游戏已更新，
         /// 旧纯净内容必须作废（旧存档没有指纹时按兼容处理，仍认目录）。</summary>
         public bool IsForGame(string dir, string indexHash = null)
         {
-            if (!string.Equals(GameDir ?? "", dir ?? "", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(Utils.TextFormat.NormalizeDir(GameDir), Utils.TextFormat.NormalizeDir(dir),
+                    StringComparison.OrdinalIgnoreCase))
                 return false;
             if (!string.IsNullOrEmpty(IndexHash) && !string.IsNullOrEmpty(indexHash))
                 return string.Equals(IndexHash, indexHash, StringComparison.OrdinalIgnoreCase);

@@ -6,7 +6,6 @@ namespace ExileKit.ViewModels
     public sealed class CnPriceRowVm
     {
         public string Price { get; init; } = "";
-        public string ChaosText { get; init; } = "";
         public string Seller { get; init; } = "";
         public string Time { get; init; } = "";
     }

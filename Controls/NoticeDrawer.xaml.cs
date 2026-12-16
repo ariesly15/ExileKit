@@ -21,8 +21,14 @@ namespace ExileKit.Controls
 
             List.ItemsSource = NoticeCenter.Items;
             Mask.MouseLeftButtonUp += (_, __) => IsOpen = false;
-            NoticeCenter.Changed += OnCenterChanged;
-            Loaded += (_, __) => ApplyRatio();
+            // 订阅必须跟着 Loaded/Unloaded 走：抽屉被卸载再加载后，只在构造函数里订阅会永久失聪。
+            Loaded += (_, __) =>
+            {
+                NoticeCenter.Changed += OnCenterChanged;
+                ApplyRatio();
+                UpdateHeader();
+                UpdateEmpty();
+            };
             Unloaded += (_, __) =>
             {
                 NoticeCenter.Changed -= OnCenterChanged;

@@ -56,18 +56,17 @@ namespace ExileKit
         /// <summary>加载客户端。forceFull=true 时忽略启动快照，重新完整检测并重建快照。返回是否成功。</summary>
         async Task<bool> LoadAsync(string dir = null, bool forceFull = false)
         {
-            var gameDir = dir ?? _cfgGameDir;
+            var gameDir = Utils.TextFormat.NormalizeDir(dir ?? _cfgGameDir);
             if (string.IsNullOrWhiteSpace(gameDir))
             {
                 // 首次启动（尚未选择目录）：不加载，表格区显示引导文案
                 SetBusy(false);
                 SetStatus("");
-                ShowEmptyHint("尚未加载数据。\n点菜单「加载游戏目录」选择流放之路客户端目录后开始。");
+                ShowEmptyHint("尚未加载数据。\n到「设置 → 客户端状态缓存」重新选择目录后开始。");
                 return false;
             }
             try
             {
-                SetBusy(true, "正在加载客户端数据…");
                 Log.Info($"开始加载客户端数据 · {gameDir}");
                 var sw = Stopwatch.StartNew();
                 // 资料库必须在 Attach 前就绪：共享同一 Task，杜绝后台读半初始化字典
@@ -82,6 +81,9 @@ namespace ExileKit
                 ClientChange change = null;
                 StartupSnapshot snap = null;
                 if (!forceFull) snap = StartupSnapshotStore.TryLoad(manifestPath, gameDir, out change);
+                // 快照命中时恢复只需几十毫秒，不弹加载遮罩，避免「点使用此目录后又开始加载」的闪烁；
+                // 需要完整解析（首次 / 游戏更新 / 重新检测）才显示加载态。
+                if (snap == null) SetBusy(true, "正在加载客户端数据…");
                 GameSession session;
                 Task<PatchStateResult> probeTask = null;
 
@@ -89,6 +91,15 @@ namespace ExileKit
                 {
                     session = GameSession.FromSnapshot(gameDir, snap);
                     _currentIndexHash = snap.IndexHash;
+                    // 写回只认红兽行（GameSession.OriginalRedRows），分类来自野兽资料。
+                    // 旧版本写的快照可能没带 beast_type（缺省 normal），那样整项会失效，
+                    // 这里用与完整解析路径相同的匹配逻辑补挂一次。
+                    if (session.OriginalRedRows().Count == 0)
+                    {
+                        var catalog = _catalog;
+                        await Task.Run(() => session.AttachCatalog(catalog));
+                        Log.Info($"启动快照缺少野兽分类 · 已用资料库补挂 · 红 {session.OriginalRedRows().Count} 行");
+                    }
                     Log.Info($"启动快照命中 · {snap.Rows.Count} 行 · env {snap.EnvFiles.Count} 个 · 未读取客户端文件");
                 }
                 else
@@ -98,7 +109,7 @@ namespace ExileKit
                     probeTask = StartPatchStateProbeAsync(gameDir, _uiMinimapColor);
                     session = await Task.Run(() => new GameSession(gameDir));
                     var catalog = _catalog;   // UI 线程取值，后台只读局部副本
-                    await Task.Run(() => BeastsCatalog.Attach(session.Rows, catalog));
+                    await Task.Run(() => session.AttachCatalog(catalog));
                 }
                 _session = session;
                 // 只读备份目录里本软件上次写回的补丁清单（秒读，不扫描客户端），作为待应用比对基准
@@ -112,6 +123,16 @@ namespace ExileKit
                 Log.Info($"{(snap != null ? "快照恢复完成" : "解析完成")} · {session.Rows.Count} 行 · 红 {_all.Count(x => x.Source.BeastType == "red")} · " +
                          $"黄 {_all.Count(x => x.Source.BeastType == "yellow")} · {sw.ElapsedMilliseconds}ms");
                 _diskShown = session.Rows.ToDictionary(r => r.Row, r => r.Shown); // 磁盘勾选快照（改动比对基准）
+                // 写回口径自检：只有资料标红的行允许改，其余行一个字节都不碰。
+                // 「非红兽却处于显示」多半是旧版本「全部恢复显示」写坏的行，本版本不再触碰，
+                // 只能靠顶部「还原」或游戏内修复文件复原——这里明确记一笔，免得当成正常状态。
+                var redRowIds = session.OriginalRedRows();
+                var baseline = session.BeastBaseline();
+                Log.Info($"魔物写回口径 · 可写红兽 {baseline.red} 行 · 其中当前隐藏 {baseline.redHidden} 行 · " +
+                         $"非红兽却为显示 {baseline.nonRedShown} 行" +
+                         (baseline.nonRedShown > 0 ? "（本版本不会改这些行，如需修正请用顶部「还原」或游戏内修复文件）" : ""));
+                if (baseline.red == 0)
+                    Log.Warn("野兽资料没匹配到任何红兽行：魔物显示项将被跳过，不会写回客户端");
                 // 客户端已被换掉（五项补丁整体失效，见 ResetPerfToVanilla）：魔物在实际客户端里已经全部恢复显示，
                 // 快照/旧解析里那份「隐藏了 N 个」不能当真。用户的勾选清单（session.Rows.Shown）保留不动，
                 // 只把「客户端实际状态」标成全显示，否则会凭空多出一项「魔物还原」的待应用。
@@ -129,10 +150,13 @@ namespace ExileKit
                 }
                 // 只有备份目录里根本没有 manifest 文件（首次使用）才读客户端实际内容推断开关状态；
                 // manifest 存在但缺 beastshow 字段 = 老版本清单，不再兼容，一律按默认关着。
-                if (!_manFileExists && _diskShown.Values.Any(v => !v))
+                // 只认红兽行：原版客户端里黄兽 / 普通行本来就是「不显示」，不能拿来推断开关。
+                if (!_manFileExists &&
+                    session.Rows.Any(r => redRowIds.Contains(r.Row) &&
+                                          _diskShown.TryGetValue(r.Row, out var d) && !d))
                 {
                     _manBeastShow = true;
-                    Log.Info("无补丁清单 · 按客户端实际隐藏行推断魔物开关为「已启用」");
+                    Log.Info("无补丁清单 · 按客户端实际隐藏的红兽行推断魔物开关为「已启用」");
                 }
                 EchoBeastUi();
                 SetStatus("");
@@ -161,7 +185,7 @@ namespace ExileKit
             {
                 SetBusy(false);
                 if (_session == null) // 尚无数据：恢复空态引导（加载态曾临时隐藏它）
-                    ShowEmptyHint("尚未加载数据。\n点菜单「加载游戏目录」选择流放之路客户端目录后开始。");
+                    ShowEmptyHint("尚未加载数据。\n到「设置 → 客户端状态缓存」重新选择目录后开始。");
                 Log.Error("客户端解析失败（dir=" + (dir ?? _cfgGameDir) + "）", ex);
                 ShowResult(false, "加载失败：" + ex.Message +
                                   "\n\n请确认所选目录是流放之路客户端（含 Bundles2\\_.index.bin）。");
@@ -339,7 +363,7 @@ namespace ExileKit
             if (!BeastVm.ShowUse) BeastConfigView.CloseUsePopup();
             ApplyView();
             Raise(nameof(DisplayPrefsBadge));
-            SaveConfig();
+            SaveConfigDeferred();
             Log.Info($"显示选项 · 初子={BeastVm.ShowFirstBorn} · 英文={BeastVm.ShowNameEn} · 用途={BeastVm.ShowUse}");
         }
 

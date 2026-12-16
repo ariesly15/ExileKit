@@ -1,13 +1,12 @@
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using ExileKit.ViewModels;
 
 namespace ExileKit.Views
 {
     /// <summary>国服价格查询弹窗视图。
-    /// 统计与挂单在 <see cref="PriceVm"/>；这里只管遮罩点击、Esc 与打开时的焦点（纯视图行为）。</summary>
-    public partial class PriceDialog : UserControl
+    /// 统计与挂单在 <see cref="PriceVm"/>；遮罩点击、Esc 与打开时的焦点由 <see cref="OverlayDialog"/> 接管，
+    /// 这里只给出各自的命令（纯视图行为）。</summary>
+    public partial class PriceDialog : OverlayDialog
     {
         public PriceDialog()
         {
@@ -17,22 +16,17 @@ namespace ExileKit.Views
         PriceVm Vm => DataContext as PriceVm;
 
         /// <summary>点遮罩空白处（非卡片内容）关闭。</summary>
-        void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource == Root) Vm?.CloseCommand.Execute(null);
-        }
+        protected override void OnScrimClicked() => Vm?.CloseCommand.Execute(null);
 
-        void Root_KeyDown(object sender, KeyEventArgs e)
+        protected override bool OnEscape()
         {
-            if (e.Key != Key.Escape) return;
             Vm?.CloseCommand.Execute(null);
-            e.Handled = true;
+            return true;
         }
 
         /// <summary>打开时把键盘焦点收到遮罩上，让 Esc 能被这里接收。</summary>
-        void Root_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        protected override void OnShown()
         {
-            if (!Root.IsVisible) return;
             Root.Focus();
             Keyboard.Focus(Root);
         }

@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -15,8 +16,8 @@ namespace ExileKit.Core
     public sealed class PatchStateResult
     {
         public bool Ok { get; set; }
-        public string Error { get; set; }
-        public string Fingerprint { get; set; }
+        public string Error { get; set; } = "";
+        public string Fingerprint { get; set; } = "";
         public bool PathsAvailable { get; set; }
         public List<string> EnvFiles { get; set; } = new();
         public List<string> AffFiles { get; set; } = new();
@@ -87,11 +88,14 @@ namespace ExileKit.Core
             List<string> miniVis, List<string> miniBlend, List<string> ot)
         {
             var mini = Patches.Find(Patches.All(3), Patches.IdMinimap);
+            // Patches.All(3) 里 minimap 恒存在、Marker 恒非空；这里判空只是让可空分析通过，
+            // Marker 缺失时退化成只看 res_color 判定（原来会 NRE）
+            string? miniMarker = mini?.Marker;
             foreach (var p in miniVis)
             {
                 var (text, _, _) = Patches.DecodeAuto(index.Extract(p, oodle));
                 if (Patches.NeedsMinimapRepair(text)) r.NeedsMinimapRepair = true;
-                if (Regex.IsMatch(text, mini.Marker) ||
+                if ((miniMarker != null && Regex.IsMatch(text, miniMarker)) ||
                     !Regex.IsMatch(text, @"res_color\s*=\s*float4\(\s*0\.0f\s*,\s*0\.0f\s*,\s*0\.0f"))
                 { r.Minimap = true; break; }
             }
