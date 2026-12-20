@@ -21,6 +21,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using ExileKit.Core;
 using ExileKit.ViewModels;
+using ExileKit.Views.CoordinateDebugger;
 using ExileKit.Utils;
 using static ExileKit.Utils.HotkeyUtil;
 using static ExileKit.Utils.TextFormat;
@@ -80,6 +81,31 @@ namespace ExileKit
             SessHelpChevron.Data = System.Windows.Media.Geometry.Parse(
                 open ? "M 1 2.5 L 4 5.5 L 7 2.5" : "M 2.5 1 L 5.5 4 L 2.5 7");
             BtnSessHelp.ToolTip = open ? "收起获取步骤" : "展开获取步骤";
+        }
+
+        /// <summary>设置页入口：打开坐标调试独立窗口；已打开则置前，避免重复开多个实例。</summary>
+        void BtnCoordDebug_Click(object sender, RoutedEventArgs e)
+        {
+            var existing = Application.Current.Windows
+                .OfType<CoordinateDebugWindow>().FirstOrDefault();
+            if (existing != null)
+            {
+                if (existing.WindowState == WindowState.Minimized)
+                    existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            // 调试窗口的开关 / 点位变化 → 宿主绘制覆盖层（从 ThreadTool 移植的接线）。
+            // 组件本身不建覆盖层，只通过静态委托提供数据与通知：
+            //   GetActiveBoxes → 基础通货黄框；GetZones + DrawToggleChanged → 三组网格区域。
+            CoordinateDebugWindow.GetActiveBoxes = CoordinateDebugWindow.CurrentActiveBoxes;
+            CoordinateDebugWindow.GetZones = CoordinateDebugWindow.CurrentZones;
+            CoordinateDebugWindow.DrawToggleChanged = ApplyDebugToggleToOverlay;
+            CoordinateDebugWindow.DebugStateChanged = SyncDebugBoxes;
+
+            // 独立工具窗口：自己读 exe 同目录的 coordinate_debug.ini，不碰主工程配置。
+            new CoordinateDebugWindow { Owner = this }.Show();
         }
 
         /// <summary>把联赛读进配置（无效值忽略）。</summary>

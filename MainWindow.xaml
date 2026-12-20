@@ -715,6 +715,31 @@
                                            Text="官方市集每次只返回第一页 10 条挂单，中位数/平均数仅基于这一页样本；神圣石挂单会按上面的汇率折算成混沌石参与统计。" />
                             </StackPanel>
                         </Border>
+
+                        <!-- 坐标调试（独立工具窗口：取点按 1080 基准写 exe 同目录的 coordinate_debug.ini，不占本页布局） -->
+                        <Border Style="{StaticResource FeatureCard}" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ContentControl Style="{StaticResource CardIcon}">
+                                        <Path Style="{StaticResource CardIconPath}" Width="14" Height="14"
+                                              Data="M 8 1.5 V 4 M 8 12 V 14.5 M 1.5 8 H 4 M 12 8 H 14.5 M 8 5 A 3 3 0 1 0 8 11 A 3 3 0 1 0 8 5" />
+                                    </ContentControl>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="坐标调试" Style="{StaticResource CardTitle}" />
+                                        <TextBlock Text="自动搬砖点位取点、校准与网格覆盖预览"
+                                                   Style="{StaticResource CardDesc}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="BtnCoordDebug" Grid.Column="1" Content="打开" Click="BtnCoordDebug_Click"
+                                        Style="{StaticResource AppWhiteButton}" Height="28" Padding="12,0"
+                                        FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        ToolTip="独立窗口；取点时按 Ctrl+Insert 记录坐标，Esc 取消" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

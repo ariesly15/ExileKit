@@ -101,7 +101,10 @@ namespace ExileKit
 
         void PollHotkeys()
         {
-            if (_settingsOpen) // 设置弹窗内按键用于录入快捷键，不触发释放
+            // 坐标预览 / 坐标调试取点时暂停全局热键：取点本身用 Ctrl+Insert，
+            // 若不停用会同时触发释放魔物（ThreadTool 原主程序已有同样的 previewing 判断）。
+            bool previewing = _previewWin != null || ExileKit.Views.CoordinateDebugger.CoordinateDebugWindow.IsPicking;
+            if (_settingsOpen || previewing) // 设置弹窗内按键用于录入快捷键，不触发释放
             {
                 _startHotDown = _stopHotDown = false;
                 return;

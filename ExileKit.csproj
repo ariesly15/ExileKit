@@ -50,6 +50,8 @@
     <Content Include="Assets\beasts.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\schema.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\SkillsMap.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 坐标调试的工程内置基准（只读）；用户修改另存 exe 同目录 coordinate_debug.ini -->
+    <Content Include="Assets\coordinate_debug_builtin.ini" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\placeholder_64x64.dds" CopyToOutputDirectory="PreserveNewest" />
     <!-- 随程序发布的 Oodle 解压库（取自国服客户端 ___VisualGGPK3），发布后位于 exe 同级目录 -->
     <Content Include="Assets\oo2core.dll" TargetPath="oo2core.dll" CopyToOutputDirectory="PreserveNewest" />
