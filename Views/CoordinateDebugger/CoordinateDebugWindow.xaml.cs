@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -13,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ExileKit.Core;
 
 namespace ExileKit.Views.CoordinateDebugger
 {
@@ -228,12 +228,13 @@ namespace ExileKit.Views.CoordinateDebugger
                 IniPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "coordinate_debug.ini");
 
             BuildDefaultRows();
-            // 双配置：先工程内置基准（只读），再用用户配置覆盖（用户改动单独存一份）
+            // 三层配置：内置基准（只读）→ 用户自定义默认（仅还原时用）→ 用户配置覆盖。
+            // 合并逻辑在 Core/CoordinateConfig.cs，与单元测试共用同一份实现。
             if (string.IsNullOrEmpty(BuiltinIniPath))
                 BuiltinIniPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
                     "Assets", "coordinate_debug_builtin.ini");
-            LoadBuiltin();
-            LoadIni();
+            LoadPoints();
+            LoadAdjustGroups();
             CurrencyRows.ItemsSource = _rows.Where(r => r.Group == "currency").ToList();
             BagRows.ItemsSource = _rows.Where(r => r.Group == "bag").ToList();
             ExtraRows.ItemsSource = _rows.Where(r => r.Group == "extra").ToList();
@@ -281,87 +282,43 @@ namespace ExileKit.Views.CoordinateDebugger
             Add("stash", 1012, "仓库页标签右下");
         }
 
-        // ============ INI 读写（自包含，key 与 PoeTools 一致：point_N=x,y） ============
-        /// <summary>从工程内置基准加载点位（只读，不写回）；用户配置随后覆盖。</summary>
-        void LoadBuiltin()
+        // ============ INI 读写（key 与 PoeTools 一致：point_N=x,y） ============
+        // 解析与三层合并统一走 Core/CoordinateConfig.cs（复用 Core/IniText），
+        // 单元测试直接覆盖那份实现，避免窗口私有方法无法测试。
+        static void ApplyPoint(Dictionary<int, CoordinateConfig.Point> points, CoordinateRow row)
+        {
+            if (!points.TryGetValue(row.PointId, out var p)) return;
+            row.X1080 = p.X;
+            row.Y1080 = p.Y;
+            row.HasValue = true;
+        }
+
+        /// <summary>启动加载：内置基准 + 用户配置（用户自定义默认不参与启动，仅用于还原）。</summary>
+        void LoadPoints()
         {
             try
             {
-                if (!File.Exists(BuiltinIniPath)) return;
-                string section = "";
-                foreach (var raw in File.ReadAllLines(BuiltinIniPath, Encoding.UTF8))
-                {
-                    string line = raw.Trim();
-                    if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
-                    if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
-                    if (!section.Equals("Points", StringComparison.OrdinalIgnoreCase)) continue;
-                    int eq = line.IndexOf('=');
-                    if (eq < 0) continue;
-                    string k = line.Substring(0, eq).Trim();
-                    if (!k.StartsWith("point_", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!int.TryParse(k.Substring(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) continue;
-                    var p = line.Substring(eq + 1).Trim().Split(',');
-                    if (p.Length < 2) continue;
-                    if (!int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
-                        !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)) continue;
-                    var row = _rows.FirstOrDefault(r => r.PointId == id);
-                    if (row == null) continue;
-                    if (x < 0 || y < 0) row.HasValue = false;
-                    else { row.X1080 = x; row.Y1080 = y; row.HasValue = true; }
-                }
+                var points = CoordinateConfig.Merge(BuiltinIniPath, null, IniPath);
+                foreach (var row in _rows) ApplyPoint(points, row);
             }
-            catch { /* 内置基准损坏：保持未取点，不静默回退到任何旧坐标 */ }
+            catch { /* 配置损坏：CoordinateConfig 已按空层降级，这里再兜底保持未取点 */ }
         }
 
-        void LoadIni()
+        /// <summary>[Adjust] Groups 单独读取；Draw 段不再读取（开关每次打开都强制全关）。</summary>
+        void LoadAdjustGroups()
         {
             try
             {
                 if (!File.Exists(IniPath)) return;
-                string section = "";
-                var values = new Dictionary<int, string>();
-                foreach (var raw in File.ReadAllLines(IniPath, Encoding.UTF8))
-                {
-                    string line = raw.Trim();
-                    if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
-                    if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
-                    int eq = line.IndexOf('=');
-                    if (eq < 0) continue;
-                    string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-                    // Draw 段不再读取：开关每次打开都强制默认全关（见 Window_Loaded）
-                    if (section == "Points" && k.StartsWith("point_", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (int.TryParse(k.Substring(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
-                            values[id] = v;
-                    }
-                    else if (section == "Adjust" && k.Equals("Groups", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // 参与「调整位置」的分组，逗号分隔；默认 currency
-                        var gs = v.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (gs.Length > 0)
-                        {
-                            _adjustGroups.Clear();
-                            foreach (var g in gs) _adjustGroups.Add(g.Trim());
-                        }
-                    }
-                }
-                foreach (var row in _rows)
-                {
-                    if (!values.TryGetValue(row.PointId, out string v)) continue;
-                    var p = v.Split(',');
-                    if (p.Length < 2) { row.HasValue = false; continue; }
-                    if (int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
-                        int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y))
-                    {
-                        if (x < 0 || y < 0) { row.HasValue = false; }
-                        else { row.X1080 = x; row.Y1080 = y; row.HasValue = true; }
-                    }
-                }
+                var adjust = IniText.Section(File.ReadAllText(IniPath, Encoding.UTF8), "Adjust");
+                if (!adjust.TryGetValue("Groups", out var v)) return;
+                var gs = v.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (gs.Length == 0) return;
+                _adjustGroups.Clear();
+                foreach (var g in gs) _adjustGroups.Add(g.Trim());
             }
-            catch { /* 用户配置损坏：保留内置基准已填入的坐标 */ }
+            catch { /* 用户配置损坏：沿用默认 currency */ }
         }
-
-        static bool ParseB(string s, bool def) => bool.TryParse(s, out bool v) ? v : def;
 
         void SaveIni()
         {
@@ -546,40 +503,11 @@ namespace ExileKit.Views.CoordinateDebugger
         /// </summary>
         Dictionary<int, Tuple<int, int>> DefaultMap()
         {
+            // 内置基准 + 用户自定义默认（后者优先），与单测共用同一份合并实现。
             var m = new Dictionary<int, Tuple<int, int>>();
-            // 内置基准是唯一坐标来源；缺失时返回空字典，由 RestoreDefaults 提示且不改动
-            ReadDefaultFile(BuiltinIniPath, m);
-            // 用户自定义默认文件优先
-            ReadDefaultFile(ResolveDefaultIniPath(), m);
+            foreach (var kv in CoordinateConfig.MergeDefaults(BuiltinIniPath, ResolveDefaultIniPath()))
+                m[kv.Key] = Tuple.Create(kv.Value.X, kv.Value.Y);
             return m;
-        }
-
-        /// <summary>把某个 ini 的 [Points] 段读进默认字典；-1,-1 表示未取点（移除该项）。</summary>
-        static void ReadDefaultFile(string path, Dictionary<int, Tuple<int, int>> m)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-                string section = "";
-                foreach (var raw in File.ReadAllLines(path, Encoding.UTF8))
-                {
-                    string line = raw.Trim();
-                    if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
-                    if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
-                    int eq = line.IndexOf('=');
-                    if (eq < 0) continue;
-                    string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-                    if (section != "Points" || !k.StartsWith("point_", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!int.TryParse(k.Substring(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) continue;
-                    var p = v.Split(',');
-                    if (p.Length < 2) continue;
-                    if (!int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
-                        !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)) continue;
-                    if (x < 0 || y < 0) m.Remove(id);          // -1,-1 = 默认未取点
-                    else m[id] = Tuple.Create(x, y);
-                }
-            }
-            catch { /* 默认文件损坏则退回已读到的值 */ }
         }
 
         // ============ 把当前坐标保存为默认基准 ============
