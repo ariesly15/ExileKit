@@ -107,6 +107,45 @@ namespace ExileKit.Tests
             Assert.Throws<IOException>(() => new BundleFile(data, null));
         }
 
+        [Theory]
+        [InlineData(-1, 8)]          // 负 CompressedSize 会绕过截断检查
+        [InlineData(0, 8)]           // UncompressedSize 必须为正，否则 ReadAll 分配 0
+        [InlineData(int.MaxValue, 8)] // 损坏头不能让 ReadAll 分配 2GB
+        public void 头长度非法_抛异常(int unc, int comp)
+        {
+            var data = MakeBundle(1000, 8, 56, 9, 2, ChunkSizeDefault, new[] { 4, 4 });
+            Put(data, 0, unc);
+            Put(data, 4, comp);
+            Assert.Throws<IOException>(() => new BundleFile(data, null));
+        }
+
+        [Fact]
+        public void chunk_尺寸为负或超出数据_抛异常()
+        {
+            var data = MakeBundle(1000, 8, 56, 9, 2, ChunkSizeDefault, new[] { 4, 4 });
+            Put(data, 60, -1);
+            Assert.Throws<IOException>(() => new BundleFile(data, null));
+            Put(data, 60, 1000000);
+            Assert.Throws<IOException>(() => new BundleFile(data, null));
+        }
+
+        [Fact]
+        public void 索引头_bundle_数巨大_抛异常而不是_OOM()
+        {
+            var data = new byte[64];
+            BitConverter.GetBytes(500_000_000u).CopyTo(data, 0);
+            Assert.Throws<IOException>(() => new BundleIndex(data, @"F:\game", null, light: true));
+        }
+
+        [Fact]
+        public void 索引头_目录数溢出_抛异常()
+        {
+            // 0 bundle + 0 files + nDirs=0x7FFFFFFF：旧代码 (int)nDirs * 20 会溢出成负数
+            var data = new byte[16];
+            BitConverter.GetBytes(0x7FFFFFFFu).CopyTo(data, 8);
+            Assert.Throws<IOException>(() => new BundleIndex(data, @"F:\game", null, light: true));
+        }
+
         [Fact]
         public void LooksLikeBundle_合法头返回_true()
             => Assert.True(BundleFile.LooksLikeBundle(ValidBundle()));

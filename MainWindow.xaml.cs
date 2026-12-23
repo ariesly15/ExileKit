@@ -79,6 +79,8 @@ namespace ExileKit
         // config.ini（key=value，忽略节名）
         // GameDir 默认为空：首次启动不预填，用户在菜单里选择后才写入 config.ini
         string _cfgGameDir = "";
+        bool _cfgLoadFailed;   // config.ini 读取失败：禁止用内存默认值回写覆盖磁盘配置
+        bool _writeRunning;    // 写回/还原事务进行中：Closing 必须拦截
 
         // 启动即后台扫描客户端路径；风险声明确认时结果通常已经就绪
         Task<List<ClientPathCandidate>> _clientScanTask;
@@ -282,6 +284,14 @@ namespace ExileKit
             SetBusy(false); // 初始：未加载 → 价格输入框/按钮全部禁用
             // 全局键轮询：按配置的开启 / 停止快捷键触发释放
             StartHotkeyPoll();
+            // 写回 / 还原期间禁止关窗：WPF 关窗即杀进程，后台事务的 catch 回滚根本不会执行，
+            // 可能把客户端留在「索引与 bundle 不一致」的半写回态。
+            Closing += (s, e) =>
+            {
+                if (!_writeRunning) return;
+                e.Cancel = true;
+                ShowResult(false, "正在写回或还原客户端，不能关闭软件。\n请等待当前操作完成后再关闭，以免客户端处于半写回状态。");
+            };
             Closed += (s, e) =>
             {
                 _releaseRunning = false;

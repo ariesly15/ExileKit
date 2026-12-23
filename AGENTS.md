@@ -21,8 +21,8 @@
   - `Styles/UiKit.xaml` 里的画刷定义本身（那是默认主题的基色）；
   - 游戏语义色（如 `MainWindow.xaml` 里稀有度色点 `#E6E6E6` / `#8C008C` / `#F26699` / `#F28C1A` / `#3373F2`）——它们描述游戏内容，不属于 UI 主题；
   - `Views/RiskConfirmDialog.xaml` 的深色卡片（`#1E1F22` 等）——刻意保持与主题无关的深色风险确认。
-  - 主按钮/强调徽标上的 `White`（AccentBrush 在四套主题里都够深，白字恒定可读）。
-- 已知遗留：`Controls/NoticeDrawer.xaml` 的 `Mask` 仍是 `#40000000`，下次动这个文件时换成 `ScrimBrush`。
+  - 主按钮/强调徽标上的 `White`（AccentBrush 在五套主题里都够深，白字恒定可读）。
+- 历史遗留色值：`Views/CoordinateDebugger/CoordinateDebugWindow.xaml`（刻意独立的浅色工具窗）与 `Views/BeastConfigDialog.xaml` 的 `SystemColors` 覆盖——这些是待收敛项，不要以此为由扩大例外清单。`Controls/NoticeDrawer.xaml` 的 `Mask` 已改用 `ScrimBrush`。
 
 ## 2. 字号：只有 11 / 12 / 13 / 16 四档
 
@@ -73,7 +73,7 @@
 
 `NoBarScrollViewerTemplate` → `OverlayScrollBar` → `OverlayScrollViewerTemplate` → `PopShadow` → `DataGridOverlayTemplate`
 
-（声明行号 564 / 576 / 619 / 790 / 827）新增模板时注意：被 `StaticResource` 引用的资源必须声明在引用之前。
+（按资源键顺序：`NoBarScrollViewerTemplate` → `OverlayScrollBar` → `OverlayScrollViewerTemplate` → `PopShadow` → `DataGridOverlayTemplate`；行号易腐，不要靠行号定位）新增模板时注意：被 `StaticResource` 引用的资源必须声明在引用之前。
 
 ## 8. 改 XAML 的硬性约束
 

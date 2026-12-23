@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -22,6 +23,8 @@
     <OutputPath>dist\</OutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- dist\ 是发布目录而非 BaseOutputPath，显式排除以免被 SDK 兜底 glob 编进项目 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);dist/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -43,6 +46,7 @@
     <None Remove="tests\**" />
     <Page Remove="tests\**" />
     <ApplicationDefinition Remove="tests\**" />
+    <EmbeddedResource Remove="tests\**\*.resx" />
   </ItemGroup>
 
   <!-- 共享数据与配置 -->

@@ -652,9 +652,17 @@ namespace ExileKit.Core
 
             // 规划/检测阶段留下的解压缓存可能还持有 bundle 的内存映射句柄；
             // 写回要 Move 覆盖这些文件，先释放句柄，避免占用导致替换失败。
-            // 强制备份会重建备份目录，已解析的备份索引随之过期 → 一并丢弃；
+            // 强制备份会重建备份目录（内容取自当前客户端，可能已打过补丁），
+            // 已解析的备份索引随之过期，且新备份绝不能当「纯净内容」用来降档还原。
             // 普通写回只清缓存、保留 _pristineIndex：还原计划的工厂还要用它解原版内容。
-            if (forceBackup) ClearAllExtractCaches();
+            if (forceBackup)
+            {
+                ReleaseExtractHandles();
+                _pristineIndex?.ClearExtractCache();
+                _pristineIndex = null;
+                _pristineTried = true;    // 本会话内不再从重建后的备份解「原版」
+                _pristineStale = true;
+            }
             else ReleaseExtractHandles();
 
             if (IsGameRunning())
@@ -682,6 +690,7 @@ namespace ExileKit.Core
             string oldBackup = null;
             bool committed = false;
             var staged = new List<string>();   // 已写好的 .tmp_patch 路径，catch 回滚需要
+            var stagedBag = new ConcurrentBag<string>();   // 重压缩阶段的产物，声明在 try 外以便异常时清理
             // 正式文件 → 备份相对路径。提交阶段失败时按它把已替换的正式文件从备份回写。
             var backupRel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var replaced = new ConcurrentBag<string>();   // 提交阶段已成功 Move 覆盖的正式文件
@@ -712,6 +721,19 @@ namespace ExileKit.Core
                 // 标成新版，反而放行危险还原；这种情况留给 MatchesClient 的时间推断。
                 if (string.IsNullOrEmpty(manifest.IndexHash) && manifest.Entries.Count == 0)
                 {
+                    // 仅凭清单为空不能断定是「首次备份」：清单被手工删除，或上次复制循环中途
+                    // 被强杀时，目录里可能已有旧版原版文件。给它们盖上当前 exe 戳等于放行
+                    // 把旧版原版还原回新版客户端，必须在打戳前确认目录确实没有未登记的文件。
+                    var stray = Directory.Exists(bdir)
+                        ? Directory.EnumerateFileSystemEntries(bdir).FirstOrDefault(p =>
+                            !string.Equals(Path.GetFileName(p), BackupManifest.FileName, StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(Path.GetFileName(p), "exilekit_manifest.json", StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (stray != null)
+                        throw new InvalidOperationException(
+                            "备份目录里有未登记的文件，但原版备份清单缺失/为空：" + stray + "\n" +
+                            "为避免给来历不明的旧备份盖上当前客户端版本、还原时损坏客户端，已中止写回。\n" +
+                            "请清理该目录后重新点「重建还原点」/「应用」。");
                     manifest.IndexHash = IndexFingerprint();   // 首次备份记录客户端版本基线
                     // exe 版本基线：还原前用它判断「这份原版是否还适用于当前客户端」。
                     // index 会因补丁重写而失效，exe 只在游戏更新时变化。
@@ -744,6 +766,10 @@ namespace ExileKit.Core
                                 $"原版备份已损坏（实际 {new FileInfo(dest).Length} 字节 ≠ 清单登记 {known.Size} 字节）：{dest}" +
                                 "\n为免覆盖掉仅存的原版，已中止写回。" +
                                 "\n请确认客户端未打补丁后，在预览里选择「重建还原点」重新采集原版。");
+                        if (known == null)
+                            throw new IOException(
+                                "备份目录里存在清单未登记的文件：" + dest +
+                                "\n无法判断它是否是原版，已中止写回；请重建还原点。");
                         continue;
                     }
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
@@ -813,7 +839,6 @@ namespace ExileKit.Core
                 }
                 var patchEntries = new ConcurrentBag<(int idx, int off, int size)>();
                 var bundleSizes = new ConcurrentBag<(int bid, int size)>();
-                var stagedBag = new ConcurrentBag<string>();
                 var swBundles = Stopwatch.StartNew();
 
                 Parallel.ForEach(byBundle,
@@ -914,6 +939,13 @@ namespace ExileKit.Core
                 staged.Add(idxTmp);
                 idxPristine = null; oldIdxBf = null;
 
+                // 提交前复查两道闸门：备份与重压缩可能耗时数分钟，期间平台可能完成更新或用户启动游戏。
+                // 此时尚未替换任何正式文件，拒绝的代价只是删掉 .tmp_patch，不触碰客户端。
+                if (IsGameRunning())
+                    throw new InvalidOperationException("提交前检测到流放之路客户端正在运行，已取消写回，未改动任何文件。");
+                if (!IndexStampMatches())
+                    throw new InvalidOperationException("提交前检测到客户端 _.index.bin 已被外部改动（游戏可能刚完成更新），已取消写回，未改动任何文件。");
+
                 // 4. 全部临时文件写成功：原子替换正式文件（同目录 Move，无 Delete 窗口）。
                 //    2.6 万个 Move 串行也要几十秒，各文件互不依赖，可并行。
                 //    索引放最后替换：它描述全部 bundle 的新布局，索引先落地而 bundle 只换一半时，
@@ -963,6 +995,7 @@ namespace ExileKit.Core
                     // 提交阶段可能已经替换了一部分正式文件，磁盘已不是「未提交」状态。
                     // 必须按备份逐个回写，否则客户端停在半新半旧的损坏态——这是本方法
                     // 唯一真正会损坏客户端的窗口。
+                    var rollbackFailed = new List<string>();
                     foreach (var dest in replaced)
                     {
                         if (!backupRel.TryGetValue(dest, out var rel)) continue;
@@ -970,21 +1003,37 @@ namespace ExileKit.Core
                         {
                             string from = Path.Combine(bdir, rel.Replace('/', Path.DirectorySeparatorChar));
                             if (File.Exists(from)) File.Copy(from, dest, overwrite: true);
+                            else rollbackFailed.Add(dest + "（备份缺失）");
                         }
                         catch (Exception ex)
                         {
                             Log.Warn("提交回滚失败 · " + dest + " · " + ex.Message);
+                            rollbackFailed.Add(dest + "（" + ex.Message + "）");
                         }
+                    }
+                    if (rollbackFailed.Count > 0)
+                    {
+                        // 回滚失败不能当警告继续：紧接着删 bdir 会毁掉最精确的还原点，
+                        // 客户端可能停在半写回态，必须保留备份并明确告知用户手动还原。
+                        Log.Error($"提交回滚失败 {rollbackFailed.Count} 项，保留备份目录 {bdir}");
+                        throw new IOException(
+                            "写回失败且部分文件回滚失败，客户端可能处于半写回状态！\n" +
+                            $"已保留本次备份目录：{bdir}\n" +
+                            "请先用 __POE_Tools_Backup 手动还原（或重新点「还原」），不要直接启动游戏。\n" +
+                            "回滚失败项（前 5 条）：" + string.Join("；", rollbackFailed.Take(5)));
                     }
                 }
 
+                // 重压缩阶段任一 bundle 抛异常时 staged 还是空的，必须先合并 stagedBag
+                // 再清理，否则已写好的 .tmp_patch 会成批残留在 Bundles2/ 里。
+                staged.AddRange(stagedBag);
                 foreach (var tmp in staged)
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
                 // forceBackup 的旧备份复位。原条件是「bdir 不存在」，但备份目录在步骤 2
                 // 就已 CreateDirectory，该条件几乎永不成立，旧还原点会永远停在被改名的
                 // .old_ 目录里、而 __POE_Tools_Backup 留着半成品。
-                // 本次新建的 bdir 内容全是刚复制出来的副本，删掉是安全的；旧备份才是真还原点。
-                if (!committed && oldBackup != null && Directory.Exists(oldBackup))
+                // 仅当回滚完整成功时才删本次新建的 bdir 并复位旧备份；回滚不完整必须保留 bdir。
+                if (!committed && oldBackup != null && Directory.Exists(oldBackup) && replaced.IsEmpty)
                 {
                     try
                     {
@@ -1215,18 +1264,50 @@ namespace ExileKit.Core
                 }
             }
 
+            // 与写回相反的顺序原则：索引必须最后替换。
+            // 若先盖上原版索引而 bundle 还留着补丁版，中途失败就会造成
+            // 「原版索引 + 部分补丁 bundle」的不一致态，客户端直接进不去。
+            int idxPos = plan.FindIndex(p => string.Equals(
+                p.rel.Replace('\\', '/'), "Bundles2/_.index.bin", StringComparison.OrdinalIgnoreCase));
+            if (idxPos >= 0 && idxPos < plan.Count - 1)
+            {
+                var idxItem = plan[idxPos];
+                plan.RemoveAt(idxPos);
+                plan.Add(idxItem);
+            }
+
             // 预检全部通过后才开始覆盖：任何一项不过都不动任何文件，
             // 否则「缺第 50 个文件」会变成「前 49 个已还原、客户端半还原」。
-            int n = 0;
-            foreach (var (rel, src, dest) in plan)
+            // 先清掉上次崩溃残留的 .tmp_restore，避免与本次结果混淆。
+            foreach (var (_, _, dest) in plan)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                // 先写 .tmp 再 Move：直接覆盖 dest 时中途崩溃会留下半截的客户端文件，
-                // 比「没还原」更难恢复。
-                string tmp = dest + ".tmp_restore";
-                File.Copy(src, tmp, true);
-                File.Move(tmp, dest, overwrite: true);
-                n++;
+                string stale = dest + ".tmp_restore";
+                try { if (File.Exists(stale)) File.Delete(stale); } catch (IOException) { }
+            }
+            int n = 0;
+            string failedTmp = null;
+            try
+            {
+                foreach (var (rel, src, dest) in plan)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                    // 先写 .tmp 再 Move：直接覆盖 dest 时中途崩溃会留下半截的客户端文件，
+                    // 比「没还原」更难恢复。
+                    string tmp = dest + ".tmp_restore";
+                    failedTmp = tmp;
+                    File.Copy(src, tmp, true);
+                    File.Move(tmp, dest, overwrite: true);
+                    failedTmp = null;
+                    n++;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (failedTmp != null)
+                    try { if (File.Exists(failedTmp)) File.Delete(failedTmp); } catch (IOException) { }
+                throw new IOException(
+                    $"还原中断：已还原 {n} 个，剩余 {plan.Count - n} 个未还原（{ex.Message}）。\n" +
+                    "请重新执行还原；索引放在最后替换，未完成的客户端不会处于「索引已还原但 bundle 仍是补丁版」的状态。", ex);
             }
             return n;
         }

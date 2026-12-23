@@ -135,9 +135,17 @@ namespace ExileKit
                          .Replace("{name}", Uri.EscapeDataString(name ?? ""));
             try
             {
+                // 模板来自 config.ini，绝不能把任意字符串交给 UseShellExecute：
+                // 裸路径或 file:// 会直接执行程序。只允许 http/https。
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                {
+                    Log.Warn($"拒绝打开{label}市集：URL scheme 非法 · {url}");
+                    SetStatus(NoticeLevel.Error, $"打开{label}市集失败：配置的市集地址无效（仅允许 http/https）。");
+                    return;
+                }
                 // 中文赛季名等非 ASCII 字符交给 Uri 归一化编码（不会双编码已转义的 %xx）
-                string finalUrl = Uri.IsWellFormedUriString(url, UriKind.Absolute)
-                    ? new Uri(url).AbsoluteUri : url;
+                string finalUrl = uri.AbsoluteUri;
                 Log.Info($"打开{label}市集 · {vm.Name} · " + finalUrl);
                 Process.Start(new ProcessStartInfo(finalUrl) { UseShellExecute = true });
             }

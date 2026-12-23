@@ -9,12 +9,14 @@ namespace ExileKit.Core
     /// 用于「还原到纯净客户端」与「与纯净客户端比较」预览。存 exe 同目录 patchstore.json。</summary>
     public sealed class PatchStore
     {
-        public string GameDir = "";
+        // 必须是属性：System.Text.Json 默认只序列化属性，公共字段会被静默丢弃，
+        // 导致 patchstore.json 恒为 {}，重启后关单项补丁无法还原客户端。
+        public string GameDir { get; set; } = "";
         /// <summary>纯净内容采集时客户端 _.index.bin 的 SHA256。游戏更新后指纹变化，
         /// 旧纯净内容必须作废，否则「还原」会把上一版客户端的文件写进新版。</summary>
-        public string IndexHash = "";
-        public Dictionary<string, string> Files = [];   // 小写路径 -> 纯净内容 base64
-        public Dictionary<string, string> States = [];  // featureId -> on/off（最近一次应用后的状态）
+        public string IndexHash { get; set; } = "";
+        public Dictionary<string, string> Files { get; set; } = [];   // 小写路径 -> 纯净内容 base64
+        public Dictionary<string, string> States { get; set; } = [];  // featureId -> on/off（最近一次应用后的状态）
 
         static string StorePath =>
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "patchstore.json");

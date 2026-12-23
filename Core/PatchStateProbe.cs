@@ -139,7 +139,7 @@ namespace ExileKit.Core
         {
             // 无 BOM：主进程用 File.ReadAllText 读回后直接交给 JsonSerializer，带 BOM 会解析失败。
             try { File.WriteAllText(path, JsonSerializer.Serialize(r), new UTF8Encoding(false)); }
-            catch { }
+            catch { r.Ok = false; }   // 写失败必须让父进程知道本次检测未成功
         }
     }
 }

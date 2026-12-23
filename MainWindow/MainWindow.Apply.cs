@@ -138,9 +138,7 @@ namespace ExileKit
             if (!_session.PathsAvailable) return _planWrites.Count;
             var feats = Patches.All(_uiViewDist > 0 ? _uiViewDist : _diskViewMult, _uiMinimapColor);
 
-            bool minimapPending = _uiMinimap != _diskMinimap ||
-                                  (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair));
-            if (minimapPending)
+            if (MinimapPending())
             {
                 var mini = Patches.Find(feats, Patches.IdMinimap);
                 if (!_uiMinimap) PlanRestore([Patches.PatMinimapVis, Patches.PatMinimapBlend], "小地图全开");
@@ -148,16 +146,14 @@ namespace ExileKit
                 else PlanPatchOn(mini);   // 新开启，或旧补丁需要重写 visibility 着色器
             }
 
-            bool viewPending = _uiViewOn != _diskViewOn ||
-                               (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult);
-            if (viewPending)
+            if (ViewPending())
             {
                 var vd = Patches.Find(feats, Patches.IdViewDist);
                 if (_uiViewOn) PlanPatchOn(vd);
                 else PlanRestore([Patches.PatCharacterOt], "视野距离");
             }
 
-            if (_uiFog != _diskFog)
+            if (FogPending())
             {
                 var fog = Patches.Find(feats, Patches.IdFog);
                 if (_uiFog) PlanPatchOn(fog);
@@ -420,26 +416,23 @@ namespace ExileKit
                 }
                 finally { SetBusy(false); }
             }
-            // 性能补丁要扫描成千上万个客户端文件：先给全窗进度反馈，再出预览。
-            bool perf = PerfPending();
-            if (perf) ShowWriteBusy("正在扫描性能补丁文件…");
+            // 规划阶段在后台读 _ui* / _man* / _session.Rows：全程加输入遮罩，
+            // 防止用户在扫描期间继续勾选、换目录导致预览与写回不一致。
+            ShowWriteBusy("正在扫描客户端文件…");
             int n;
             try
             {
-                n = await BuildApplyPlanSafeAsync(perf ? PerfProgress : null);
+                n = await BuildApplyPlanSafeAsync(PerfProgress);
             }
             catch (Exception ex)
             {
-                // BuildApplyPlanSafeAsync 只有 try/finally：扫描失败时异常会从这个 async void
-                // 直接逃到全局处理器，而 HideWriteBusy 放在 await 之后永远跑不到，
-                // 全窗遮罩会一直卡在屏幕上。
                 Log.Error("构建写回计划失败", ex);
                 ShowResult(false, "扫描客户端文件失败：" + ex.Message);
                 return;
             }
             finally
             {
-                if (perf) HideWriteBusy();
+                HideWriteBusy();
             }
             if (n < 0) return;
             if (n == 0)
@@ -521,6 +514,7 @@ namespace ExileKit
         }
         async Task ApplyPlanAsync(bool forceBackup = false)
         {
+            _writeRunning = true;
             ShowWriteBusy("正在备份原版文件…");
             try
             {
@@ -566,6 +560,10 @@ namespace ExileKit
                     foreach (var r in _session.Rows)
                         if (redRows.Contains(r.Row)) r.Shown = true;
                     foreach (var vm in _all) vm.Refresh();
+                    // Refresh() 只发 PropertyChanged，不触发 BeastVm.ShownChanged；
+                    // 写回后必须主动刷新卡片副标题与表头三态，否则一直停在旧文案。
+                    UpdateBeastCountText();
+                    UpdateShowHeader();
                 }
                 _diskShown = _session.Rows.ToDictionary(r => r.Row, r => r.Shown);
                 _diskMinimap = _uiMinimap;
@@ -597,8 +595,12 @@ namespace ExileKit
             {
                 Log.Error("写回失败", ex);
                 HideWriteBusy();
-                ShowResult(false, "写回失败：" + ex.Message);
+                string msg = ex is AggregateException agg && agg.Flatten().InnerExceptions.Count > 0
+                    ? "写回失败：" + agg.Flatten().InnerExceptions[0].Message
+                    : "写回失败：" + ex.Message;
+                ShowResult(false, msg);
             }
+            _writeRunning = false;
             SetBusy(false);
         }
 
@@ -656,6 +658,7 @@ namespace ExileKit
 
         async Task RestoreAsync(int count)
         {
+            _writeRunning = true;
             try
             {
                 SetBusy(true, "正在还原原版文件…");
@@ -674,6 +677,7 @@ namespace ExileKit
                 Log.Error("还原原版备份失败", ex);
                 ShowResult(false, "还原失败：" + ex.Message);
             }
+            finally { _writeRunning = false; }
         }
     }
 }

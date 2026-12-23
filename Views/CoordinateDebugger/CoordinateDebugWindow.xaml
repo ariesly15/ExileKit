@@ -140,7 +140,7 @@
                     <ColumnDefinition Width="58" />
                     <ColumnDefinition Width="12" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12.5"
+                <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="13"
                            Foreground="{StaticResource CDText}" VerticalAlignment="Center">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -152,7 +152,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Grid.Column="2" Text="{Binding Display}" FontSize="12.5"
+                <TextBlock Grid.Column="2" Text="{Binding Display}" FontSize="13"
                            Foreground="{StaticResource CDSub}" VerticalAlignment="Center" />
                 <Button Grid.Column="3" Content="取点" Style="{StaticResource CDSmallBtn}" Tag="{Binding}"
                         Click="Pick_Click" Margin="0,0,6,0" />
@@ -181,25 +181,25 @@
             <Border Background="{StaticResource CDCard}" CornerRadius="7" Padding="14,8" Margin="0,0,0,12">
                 <UniformGrid Rows="1" Columns="4">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="基础通货" FontSize="12.5" VerticalAlignment="Center"
+                        <TextBlock Text="基础通货" FontSize="13" VerticalAlignment="Center"
                                    Foreground="{StaticResource CDText}" />
                         <CheckBox x:Name="DrawCurrency" Style="{StaticResource CDToggle}" IsChecked="False" Margin="8,0,0,0"
                                   Checked="DrawToggle_Changed" Unchecked="DrawToggle_Changed" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="扩充通货" FontSize="12.5" VerticalAlignment="Center"
+                        <TextBlock Text="扩充通货" FontSize="13" VerticalAlignment="Center"
                                    Foreground="{StaticResource CDText}" />
                         <CheckBox x:Name="DrawExtra" Style="{StaticResource CDToggle}" IsChecked="False" Margin="8,0,0,0"
                                   Checked="DrawToggle_Changed" Unchecked="DrawToggle_Changed" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="背包格子" FontSize="12.5" VerticalAlignment="Center"
+                        <TextBlock Text="背包格子" FontSize="13" VerticalAlignment="Center"
                                    Foreground="{StaticResource CDText}" />
                         <CheckBox x:Name="DrawBag" Style="{StaticResource CDToggle}" Margin="8,0,0,0"
                                   Checked="DrawToggle_Changed" Unchecked="DrawToggle_Changed" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="仓库坐标" FontSize="12.5" VerticalAlignment="Center"
+                        <TextBlock Text="仓库坐标" FontSize="13" VerticalAlignment="Center"
                                    Foreground="{StaticResource CDText}" />
                         <CheckBox x:Name="DrawStash" Style="{StaticResource CDToggle}" Margin="8,0,0,0"
                                   Checked="DrawToggle_Changed" Unchecked="DrawToggle_Changed" />
@@ -207,7 +207,7 @@
                 </UniformGrid>
             </Border>
 
-            <TextBlock Text="取点会按 1080 高度基准保存" FontSize="11.5" Foreground="{StaticResource CDSub}"
+            <TextBlock Text="取点会按 1080 高度基准保存" FontSize="11" Foreground="{StaticResource CDSub}"
                        Margin="2,0,0,12" />
 
             <Grid Margin="0,0,0,6">

@@ -111,6 +111,10 @@ namespace ExileKit
                     var catalog = _catalog;   // UI 线程取值，后台只读局部副本
                     await Task.Run(() => session.AttachCatalog(catalog));
                 }
+                // 换目录 / 重新检测前先释放旧会话的 bundle 内存映射句柄，
+                // 否则旧索引的 MMF 会一直挡住平台覆盖文件（句柄只能等终结器）。
+                if (!ReferenceEquals(_session, session))
+                    _session?.ClearAllExtractCaches();
                 _session = session;
                 // 只读备份目录里本软件上次写回的补丁清单（秒读，不扫描客户端），作为待应用比对基准
                 LoadManifest();

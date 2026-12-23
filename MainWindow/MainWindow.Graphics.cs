@@ -312,12 +312,16 @@ namespace ExileKit
 
         async Task<PatchStateResult> WaitProbe(ProcessStartInfo psi, string outPath)
         {
+            // 两次尝试复用同一 outPath：每次开始前先删掉上次残留，
+            // 否则上次超时留下的完整 JSON 会被本次误读成成功结果。
+            try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
             using var p = Process.Start(psi);
             if (p == null) return null;
             var exitTask = p.WaitForExitAsync();
             if (await Task.WhenAny(exitTask, Task.Delay(30000)) != exitTask)
             {
                 try { p.Kill(true); } catch { }
+                try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
                 return null;
             }
             await exitTask;
@@ -627,11 +631,9 @@ namespace ExileKit
 
             if (_session.PathsAvailable)
             {
-                s.Minimap = _uiMinimap != _diskMinimap ||
-                            (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair));
-                s.View = _uiViewOn != _diskViewOn ||
-                         (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult);
-                s.Fog = _uiFog != _diskFog;
+                s.Minimap = MinimapPending();
+                s.View = ViewPending();
+                s.Fog = FogPending();
             }
             // 性能补丁：与目标态不一致时各算 1 项（只读 manifest，不扫描客户端）。
             s.NoCorpse = _uiNoCorpse != _manNoCorpse;
@@ -664,18 +666,19 @@ namespace ExileKit
             card.ToolTip = changed ? "此项有未应用的改动，点顶部「应用」写回客户端" : null;
         }
 
+        // 三项画面增强与五项性能补丁的 pending 谓词统一在此，供卡片状态与写回计划共用
+        bool MinimapPending() => _uiMinimap != _diskMinimap ||
+                                 (_uiMinimap && (_uiMinimapColor != _diskMinimapColor || _minimapNeedsRepair));
+        bool ViewPending() => _uiViewOn != _diskViewOn ||
+                              (_uiViewOn && _uiViewDist > 0 && _uiViewDist != _diskViewMult);
+        bool FogPending() => _uiFog != _diskFog;
+
         /// <summary>五项性能补丁是否有任一项与上次写回的清单不一致（需要重建写回计划）。</summary>
         bool PerfPending()
-            => _uiNoCorpse != _manNoCorpse
-            || _uiParticleLevel != _manParticleLevel
-            || _uiMudLevel != _manMudLevel
-            // 五军保护是内部开关：只有粒子/泥人确实参与时才算待应用，避免空开关刷出假待办
-            || (_cfgLegionProtect != _manLegionProtect &&
-                (_uiParticleLevel > 0 || _uiMudLevel > 0 || _manParticleLevel > 0 || _manMudLevel > 0))
-            || _uiSkillBlock != _manSkillBlock
-            || (_uiSkillBlock && (_uiBossProtect != _manBossProtect || !_selectedSkills.SetEquals(_manSkills)))
-            || _uiSpectre != _manSpectre
-            || (_uiSpectre && !_selectedSpectres.SetEquals(_manSpectres));
+        {
+            var s = ComputeCardPending(out _);
+            return s.NoCorpse || s.Particle || s.Mud || s.Skill || s.Spectre;
+        }
 
         bool _pendingRefreshQueued;
         bool _shownDerivedQueued;

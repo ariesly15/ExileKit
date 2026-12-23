@@ -42,16 +42,28 @@ taskkill /F /IM "RedBeastTool.exe" >nul 2>nul
 taskkill /F /IM "RedBeastTool.Wpf.exe" >nul 2>nul
 rem  Full rebuild re-copies config.ini from source and overwrites user settings.
 rem  Keep a copy and put it back right after MSBuild finishes.
-if exist "%CFG%" copy /Y "%CFG%" "%CFGBAK%" >nul 2>nul
+rem  Delete stale backup first: a failed copy must never leave last build's
+rem  config.ini.bak around to be blindly restored over the current config.
+if exist "%CFGBAK%" del /F /Q "%CFGBAK%" >nul 2>nul
+set "CFGBAK_OK=0"
+if exist "%CFG%" (
+  copy /Y "%CFG%" "%CFGBAK%" >nul 2>nul
+  if exist "%CFGBAK%" set "CFGBAK_OK=1"
+)
+if exist "%CFG%" if not "%CFGBAK_OK%"=="1" echo [WARN] Failed to back up "%CFG%"; user settings may be overwritten.
 
 rem  Clear obj cache: stale markup-compile/assets paths survive AssemblyName or
 rem  directory moves and can break BAML resource URIs after a rename.
 if exist "%~dp0obj" rmdir /S /Q "%~dp0obj" >nul 2>nul
+if exist "%~dp0obj" echo [WARN] obj was not fully cleared; locked files may break the build.
 echo [2/3] Building Release (full rebuild, incremental disabled)...
 echo        SDK: "%DOTNET%"
 "%DOTNET%" build "%PROJ%" -c Release --no-incremental -v:minimal -flp:logfile="%LOG%"
 set "BUILD_RC=%ERRORLEVEL%"
-if exist "%CFGBAK%" copy /Y "%CFGBAK%" "%CFG%" >nul 2>nul
+if "%CFGBAK_OK%"=="1" (
+  copy /Y "%CFGBAK%" "%CFG%" >nul 2>nul
+  if not exist "%CFG%" echo [ERROR] Failed to restore "%CFG%" from "%CFGBAK%"
+)
 if not "%BUILD_RC%"=="0" goto :fail
 if not exist "%EXE%" goto :no_exe
 

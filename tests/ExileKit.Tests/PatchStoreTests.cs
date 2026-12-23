@@ -65,5 +65,29 @@ namespace ExileKit.Tests
             Assert.Empty(s.Files);
             Assert.Empty(s.States);
         }
+
+        [Fact]
+        public void Json_往返序列化保留目录_指纹_纯净内容_状态()
+        {
+            // 回归 A6：曾因四个成员是公共字段，System.Text.Json 默认不序列化字段，
+            // 导致 patchstore.json 恒为 {}，重启后关单项补丁无法还原客户端。
+            var s = new PatchStore
+            {
+                GameDir = Dir,
+                IndexHash = "abc123",
+                Files = { ["metadata/foo.ao"] = Convert.ToBase64String(new byte[] { 1, 2, 3 }) },
+                States = { ["nocorpse"] = "on" },
+            };
+            var json = System.Text.Json.JsonSerializer.Serialize(s,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = false });
+            var back = System.Text.Json.JsonSerializer.Deserialize<PatchStore>(json);
+
+            Assert.NotNull(back);
+            Assert.Equal(Dir, back.GameDir);
+            Assert.Equal("abc123", back.IndexHash);
+            Assert.True(back.TryGetPristine("Metadata/Foo.ao", out var bytes));
+            Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
+            Assert.Equal("on", back.States["nocorpse"]);
+        }
     }
 }

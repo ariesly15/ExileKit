@@ -106,10 +106,10 @@
                                     <Setter Property="BorderBrush" Value="{DynamicResource SurfaceAltBrush}" />
                                     <Setter Property="BorderThickness" Value="0,0,0,1" />
                                 </Style>
-                                <!-- 选中/悬停：浅色 -->
-                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#EFF6FF" />
-                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#1F2937" />
-                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#F7F8FA" />
+                                <!-- 选中/悬停：随主题语义色，不再写死浅色 -->
+                                <DynamicResource x:Key="{x:Static SystemColors.HighlightBrushKey}" ResourceKey="AccentSoftBrush" />
+                                <DynamicResource x:Key="{x:Static SystemColors.HighlightTextBrushKey}" ResourceKey="TextMain" />
+                                <DynamicResource x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" ResourceKey="SurfaceAltBrush" />
                                 <!-- 单元格：去掉默认的逐格边框/焦点虚线框，选中只保留整行外框 -->
                                 <Style TargetType="DataGridCell">
                                     <Setter Property="BorderThickness" Value="0" />

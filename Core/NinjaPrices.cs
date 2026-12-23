@@ -39,7 +39,7 @@ namespace ExileKit.Core
 
         static HttpClient CreateClient()
         {
-            var c = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            var c = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 64L * 1024 * 1024 };
             // 官方要求：可识别的 User-Agent（标识应用用途）
             c.DefaultRequestHeaders.UserAgent.ParseAdd("ExileKit/2.1 (Windows desktop price display)");
             return c;
@@ -155,16 +155,28 @@ namespace ExileKit.Core
 
             bool cacheUsable = meta != null && meta.League == lg && File.Exists(bodyPath);
 
-            // 2) 缓存还新鲜：直接读盘，不打扰官方
+            // 2) 缓存还新鲜：直接读盘，不打扰官方。
+            //    Parse 必须在 try 内：上次崩溃留下的半截缓存会让每次启动都在缓存分支抛 JsonException。
             if (!force && cacheUsable && meta != null && DateTime.UtcNow - meta.FetchedAt < CacheTtl)
             {
-                return new Result
+                try
                 {
-                    League = lg,
-                    Prices = Parse(File.ReadAllText(bodyPath)),
-                    FromCache = true,
-                    FetchedAt = meta.FetchedAt,
-                };
+                    return new Result
+                    {
+                        League = lg,
+                        Prices = Parse(File.ReadAllText(bodyPath)),
+                        FromCache = true,
+                        FetchedAt = meta.FetchedAt,
+                    };
+                }
+                catch (Exception)
+                {
+                    try { File.Delete(bodyPath); } catch { }
+                    try { File.Delete(MetaPath(exeDir)); } catch { }
+                    cacheUsable = false;
+                    meta = null;
+                    // 落到下方网络分支重新拉取，实现自愈
+                }
             }
 
             string url = Base + "/stash/current/item/overview?league=" + Uri.EscapeDataString(lg) + "&type=Beast";
@@ -220,6 +232,7 @@ namespace ExileKit.Core
                     try { cached = Parse(File.ReadAllText(bodyPath)); }
                     catch (Exception parseEx)
                     {
+                        try { File.Delete(bodyPath); } catch { }
                         return new Result
                         {
                             League = lg,

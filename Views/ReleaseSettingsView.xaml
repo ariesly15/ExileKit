@@ -55,7 +55,7 @@
                     <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="80" Height="28" FontSize="13"
                                  Text="{Binding CountText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="0 = 不限制，一直执行" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
@@ -65,7 +65,7 @@
                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBox Width="80" Height="28" FontSize="13"
                                  Text="{Binding IntervalText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="毫秒（每轮之间的等待）" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
@@ -75,9 +75,9 @@
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding HoverWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="等 X 按钮出现" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
@@ -86,9 +86,9 @@
                     <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding MoveWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="移到按钮后、点击前" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 
@@ -97,9 +97,9 @@
                     <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBox Width="64" Height="28" FontSize="13"
                                  Text="{Binding DialogWaitText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="毫秒" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="{DynamicResource MutedText}"
+                        <TextBlock Text="等「确定」弹窗出现" FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
 

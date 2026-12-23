@@ -94,7 +94,7 @@
                                                            Foreground="{DynamicResource SecondaryText}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock Text="{Binding PathHint}" FontSize="11"
-                                                       Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource SecondaryText}" TextTrimming="CharacterEllipsis"
                                                        ToolTip="{Binding PathHint}" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </Grid>

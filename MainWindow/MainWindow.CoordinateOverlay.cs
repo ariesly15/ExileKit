@@ -248,7 +248,7 @@ namespace ExileKit
                 var label = new TextBlock
                 {
                     Text = b.Label,
-                    FontSize = 10.5,
+                    FontSize = 11,
                     FontWeight = FontWeights.Bold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37)),
                     Background = new SolidColorBrush(Color.FromArgb(0xF5, 0xFF, 0xD5, 0x4F)),

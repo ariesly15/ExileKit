@@ -34,6 +34,9 @@ namespace ExileKit.Core
         /// 随后两次 new int[ChunkCount] 在最大 570MB 的包上会一次分配约 1.1GB。
         /// 真实客户端最大包 570MB / 256KB ≈ 2227 个 chunk，100 万远超任何合理值。</summary>
         const int MaxChunkCount = 1_000_000;
+        /// <summary>解压后大小硬上限（1GB）。真实客户端最大包解压约 570MB，
+        /// 损坏头里写 int.MaxValue 时 ReadAll 会直接分配 2GB 并 OOM。</summary>
+        const int MaxUncompressedSize = 1 << 30;
 
         public BundleFile(byte[] data, Oodle oodle)
         {
@@ -51,17 +54,26 @@ namespace ExileKit.Core
                 throw new IOException($"bundle 头异常 chunkCount={ChunkCount}");
             if (ChunkCount > MaxChunkCount)
                 throw new IOException($"bundle chunk 数超限 chunkCount={ChunkCount}");
+            // 负 CompressedSize 会让下面的截断检查恒不成立；UncompressedSize 决定 ReadAll 的分配量。
+            if (UncompressedSize <= 0 || UncompressedSize > MaxUncompressedSize || CompressedSize < 0)
+                throw new IOException($"bundle 头异常 uncompressed={UncompressedSize} compressed={CompressedSize}");
             if (60L + ChunkCount * 4L + CompressedSize > data.Length)
                 throw new IOException("bundle 数据不完整");
             ChunkSizes = new int[ChunkCount];
             ChunkOffsets = new int[ChunkCount];
             int spos = 60;                        // size 表游标
             int dpos = 60 + ChunkCount * 4;       // chunk 数据起始
+            long sumChunks = 0;
             for (int i = 0; i < ChunkCount; i++)
             {
-                ChunkSizes[i] = BitConverter.ToInt32(data, spos); spos += 4;
+                int cs = BitConverter.ToInt32(data, spos); spos += 4;
+                if (cs < 0) throw new IOException($"bundle chunk 尺寸异常 chunk[{i}]={cs}");
+                sumChunks += cs;
+                if (60L + ChunkCount * 4L + sumChunks > data.Length)
+                    throw new IOException("bundle chunk 尺寸表超出实际数据");
+                ChunkSizes[i] = cs;
                 ChunkOffsets[i] = dpos;
-                dpos += ChunkSizes[i];
+                dpos += cs;
             }
         }
 
@@ -97,6 +109,8 @@ namespace ExileKit.Core
                     throw new IOException($"bundle 头异常 chunkCount={chunkCount}");
                 if (chunkCount > MaxChunkCount)
                     throw new IOException($"bundle chunk 数超限 chunkCount={chunkCount}");
+                if (unc <= 0 || unc > MaxUncompressedSize || comp < 0)
+                    throw new IOException($"bundle 头异常 uncompressed={unc} compressed={comp}");
                 if (60L + chunkCount * 4L + comp > len)
                     throw new IOException("bundle 数据不完整");
 
@@ -105,11 +119,17 @@ namespace ExileKit.Core
                 var sizes = new int[chunkCount];
                 var offsets = new int[chunkCount];
                 int dpos = 60 + chunkCount * 4;
+                long sumChunks = 0;
                 for (int i = 0; i < chunkCount; i++)
                 {
-                    sizes[i] = BitConverter.ToInt32(table, i * 4);
+                    int cs = BitConverter.ToInt32(table, i * 4);
+                    if (cs < 0) throw new IOException($"bundle chunk 尺寸异常 chunk[{i}]={cs}");
+                    sumChunks += cs;
+                    if (60L + chunkCount * 4L + sumChunks > len)
+                        throw new IOException("bundle chunk 尺寸表超出实际数据");
+                    sizes[i] = cs;
                     offsets[i] = dpos;
-                    dpos += sizes[i];
+                    dpos += cs;
                 }
                 return new BundleFile(mmf, view, oodle)
                 {
@@ -545,18 +565,29 @@ namespace ExileKit.Core
             _resolveGameDir = gameDir;
             _lightInit = light;
 
+            // 损坏索引头（例如 nBundles=5 亿）绝不能先 new long[nBundles] 再检查长度：
+            // 每条 bundle 记录至少 4(ln)+4(usz)=8 字节，下面按数据长度夹紧所有计数与偏移。
+            if (data.Length < 4) throw new IOException("索引数据过小");
             int pos = 0;
             uint nBundles = BitConverter.ToUInt32(data, pos); pos += 4;
+            if ((long)nBundles * 8L > data.Length - pos)
+                throw new IOException($"索引 bundle 数超出数据长度 nBundles={nBundles}");
             _bundleSizePos = new long[nBundles];
             for (int i = 0; i < nBundles; i++)
             {
+                if (pos + 8 > data.Length) throw new IOException("索引 bundle 表截断");
                 int ln = BitConverter.ToInt32(data, pos); pos += 4;
+                if (ln < 0 || ln > data.Length - pos - 4)
+                    throw new IOException($"索引 bundle 路径长度异常 ln={ln}");
                 var p = Encoding.UTF8.GetString(data, pos, ln); pos += ln;
                 _bundleSizePos[i] = pos;
                 int usz = BitConverter.ToInt32(data, pos); pos += 4;
                 Bundles.Add(new IndexBundle { Path = p, UncompressedSize = usz, Idx = Bundles.Count });
             }
+            if (pos + 4 > data.Length) throw new IOException("索引文件表截断");
             uint nFiles = BitConverter.ToUInt32(data, pos); pos += 4;
+            if ((long)nFiles * 20L > data.Length - pos)
+                throw new IOException($"索引文件数超出数据长度 nFiles={nFiles}");
             _fileTablePos = pos;
             for (int i = 0; i < nFiles; i++)
             {
@@ -569,10 +600,14 @@ namespace ExileKit.Core
                 FileList.Add(rec);
                 Files[h] = rec;
             }
+            if (pos + 4 > data.Length) throw new IOException("索引目录表截断");
             uint nDirs = BitConverter.ToUInt32(data, pos); pos += 4;
+            long dirBytes = (long)nDirs * 20L; // 目录段 20B/项（hash8+offset4+size4+recursiveSize4）
+            if (dirBytes > data.Length - pos)
+                throw new IOException($"索引目录数超出数据长度 nDirs={nDirs}");
             DirCount = (int)nDirs;
             int dirTablePos = pos;
-            pos += (int)nDirs * 20; // 目录段 20B/项（hash8+offset4+size4+recursiveSize4），之后是路径 bundle
+            int blobPos = pos + (int)dirBytes;   // 已验证不越界，不会 int 溢出
             if (!light)
             {
                 // 一次性预分配路径池，避免从 1MB 翻倍扩容到 200MB 时产生 8 个中间大数组
@@ -582,7 +617,7 @@ namespace ExileKit.Core
                 if (poolCap < 1 << 20) poolCap = 1 << 20;
                 if (poolCap > int.MaxValue) poolCap = int.MaxValue;
                 _pathPool = new byte[(int)poolCap];
-                TryParsePaths(data, dirTablePos, pos, (int)nFiles, oodle);
+                TryParsePaths(data, dirTablePos, blobPos, (int)nFiles, oodle);
                 // 目录段之后没有可识别数据时退回旧逻辑（仅目录计数）
                 ResolveBundleFiles();
             }

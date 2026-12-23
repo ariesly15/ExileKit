@@ -59,7 +59,7 @@ namespace ExileKit
                 F("cnleague", g, null, false, v => { if (!string.IsNullOrWhiteSpace(v)) _cfgCnLeague = v; }, () => _cfgCnLeague),
                 F("divinerate", g, "汇率：1 神圣石 / 1 幻色石折合多少混沌石（仅用于物价折算统计）", true, v => { if (ConfigStore.TryDbl(v, double.Epsilon, double.MaxValue, out var d)) _cfgDivineRate = d; }, () => ConfigStore.Dbl(_cfgDivineRate)),
                 F("chromarate", g, null, false, v => { if (ConfigStore.TryDbl(v, double.Epsilon, double.MaxValue, out var d)) _cfgChromaRate = d; }, () => ConfigStore.Dbl(_cfgChromaRate)),
-                F("minimapcolor", g, "小地图标记颜色 与 界面主题（indigo/teal/violet/graphite/exile）", true, v => { if (!string.IsNullOrWhiteSpace(v)) _cfgMinimapColor = v; }, () => _uiMinimapColor),
+                F("minimapcolor", g, "小地图标记颜色 与 界面主题（indigo/teal/violet/graphite/exile）", true, v => { if (!string.IsNullOrWhiteSpace(v)) _cfgMinimapColor = v; }, () => _cfgMinimapColor),
                 F("theme", g, null, false, v => ThemePalette.Apply(ThemePalette.FromConfig(v)), () => ThemePalette.ToConfig(ThemePalette.Current)),
 
                 F("releasehoverx", rel, null, false, v => { if (ConfigStore.TryDbl(v, 0, 100, out var d)) _cfgReleaseHoverX = d; }, () => ConfigStore.Dbl1(_cfgReleaseHoverX)),
@@ -121,6 +121,9 @@ namespace ExileKit
             }
             catch (Exception ex)
             {
+                // 读失败时内存字段仍是默认值，绝不能再全量写回覆盖原文件
+                // （否则 POESESSID 密文与所有用户设置会被永久抹掉）。
+                _cfgLoadFailed = true;
                 Log.Warn("配置读取失败: " + ex.Message);
             }
             ApplyConfigToUi();
@@ -132,7 +135,9 @@ namespace ExileKit
             if (PwdSess != null)
             {
                 PwdSess.Password = _cnSess;
-                TxtSess.Text = _cnSess;
+                // 只有用户主动点「显示」时才把凭证明文放进隐藏文本框；
+                // 启动时无条件写进去等于在内存/可视化树里多留一份明文。
+                if (_sessRevealed) TxtSess.Text = _cnSess;
             }
             if (RateInfoText != null) UpdateRateUi();
             if (CboLeague != null && CboLeague.Items.Count == 0)
@@ -192,6 +197,7 @@ namespace ExileKit
         /// 只读本软件自己写的记录，不猜别的工具改动，避免误报。</summary>
         void LoadManifest()
         {
+            _perfReset = false;   // 仅标记「本次 LoadManifest 因指纹过期而重置」，下次加载必须重新计算
             _manNoCorpse = _manSkillBlock = _manSpectre = false;
             _manBossProtect = true;
             _manParticleLevel = _manMudLevel = 0;
@@ -412,11 +418,13 @@ namespace ExileKit
         void WriteConfig()
         {
             if (_exeDir == null) return; // XAML 初始化触发 SelectionChanged 时 exe 目录尚未赋值
+            if (_cfgLoadFailed) return;  // 读失败后禁止用默认值覆盖磁盘上仍完好的配置
             try
             {
                 // 原子写：先写同目录临时文件再 Move 覆盖，避免写盘中断留下截断的 config
                 var lines = ConfigStore.Serialize(Fields, ConfigHeader);
-                string tmp = ConfigPath + ".tmp";
+                // 临时文件名带 pid，避免两个实例同时保存时抢同一个 .tmp 导致这次保存丢失
+                string tmp = ConfigPath + "." + Environment.ProcessId + ".tmp";
                 File.WriteAllLines(tmp, lines);
                 File.Move(tmp, ConfigPath, overwrite: true);
             }

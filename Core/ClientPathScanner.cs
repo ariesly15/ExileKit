@@ -41,16 +41,21 @@ namespace ExileKit.Core
         public static async Task<List<ClientPathCandidate>> ScanAsync(string currentPath = null, CancellationToken ct = default)
         {
             var sw = Stopwatch.StartNew();
+            // 超时必须取消底层扫描任务：否则 WaitAsync 只让 await 侧返回，
+            // 盘符枚举继续在后台跑，反复点「重新检测」会不断叠加。
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(ScanTimeoutMs);
+            var scanCt = timeoutCts.Token;
             var tasks = new[]
             {
-                Task.Run(() => Safe("Steam", ScanSteam, ct), ct),
-                Task.Run(() => Safe("WeGame", ScanWeGame, ct), ct),
-                Task.Run(() => Safe("Uninstall", ScanUninstall, ct), ct),
-                Task.Run(() => Safe("Standalone", ScanStandalone, ct), ct),
-                Task.Run(() => Safe("DriveRoots", ScanDriveRoots, ct), ct),
+                Task.Run(() => Safe("Steam", ScanSteam, scanCt), scanCt),
+                Task.Run(() => Safe("WeGame", ScanWeGame, scanCt), scanCt),
+                Task.Run(() => Safe("Uninstall", ScanUninstall, scanCt), scanCt),
+                Task.Run(() => Safe("Standalone", ScanStandalone, scanCt), scanCt),
+                Task.Run(() => Safe("DriveRoots", ScanDriveRoots, scanCt), scanCt),
             };
 
-            try { await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromMilliseconds(ScanTimeoutMs), ct); }
+            try { await Task.WhenAll(tasks).WaitAsync(scanCt); }
             catch (TimeoutException) { Log.Warn($"客户端路径扫描超时（{ScanTimeoutMs}ms），使用已完成的结果"); }
             catch (OperationCanceledException) { }
 

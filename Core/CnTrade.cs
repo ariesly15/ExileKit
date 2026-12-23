@@ -65,7 +65,7 @@ namespace ExileKit.Core
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             })
-            { Timeout = TimeSpan.FromSeconds(25) };
+            { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 64L * 1024 * 1024 };
             c.DefaultRequestHeaders.UserAgent.ParseAdd("ExileKit/2.1 (Windows desktop price display)");
             c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             return c;
@@ -304,6 +304,9 @@ namespace ExileKit.Core
                 return res;
             }
 
+            // id 是服务端可控字符串，且 fetch 请求带 POESESSID：必须限制字符集，
+            // 防止 ../ 之类的 dot-segment 被 Uri 折叠后把带凭证的请求发到同域其它路径。
+            ids = ids.Where(id => id.Length <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')).ToList();
             if (string.IsNullOrEmpty(qid) || ids.Count == 0) return res;   // 无在线挂单
 
             // 2) fetch：一次取回第一页明细

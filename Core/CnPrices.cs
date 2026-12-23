@@ -38,7 +38,7 @@ namespace ExileKit.Core
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             })
-            { Timeout = TimeSpan.FromSeconds(20) };
+            { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 64L * 1024 * 1024 };
             c.DefaultRequestHeaders.UserAgent.ParseAdd("ExileKit/2.1 (Windows desktop price display)");
             c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             return c;

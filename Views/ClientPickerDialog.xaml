@@ -89,14 +89,14 @@
                                                    Foreground="{DynamicResource TextMain}"
                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
                                         <TextBlock Text="{Binding DisplayVersion}" FontSize="11"
-                                                   Foreground="{DynamicResource MutedText}" Margin="0,2,0,0" />
+                                                   Foreground="{DynamicResource SecondaryText}" Margin="0,2,0,0" />
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <TextBlock x:Name="EmptyHint" Text="没有自动扫描到客户端。可以手动选择安装目录。"
-                               FontSize="12" Foreground="{DynamicResource MutedText}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryText}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                Visibility="Collapsed" />
                 </Grid>
